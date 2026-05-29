@@ -1,0 +1,33 @@
+{
+  "name": "backend",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "build": "tsc",
+    "watch": "tsc -w",
+    "cdk": "cdk --app \"npx ts-node --project tsconfig.json --prefer-ts-exts infrastructure/bin/cdk.ts\""
+  },
+  "overrides": {
+    "cross-spawn": "7.0.5"
+  },
+  "devDependencies": {
+    "@types/jest": "30.0.0",
+    "@types/node": "25.9.1",
+    "aws-cdk": "2.1125.0",
+    "esbuild": "0.28.0",
+    "jest": "30.4.2",
+    "ts-jest": "29.4.11",
+    "ts-node": "10.9.2",
+    "typescript": "5.9.2"
+  },
+  "dependencies": {
+    "@aws-sdk/client-bedrock-runtime": "^3.908.0",
+    "@aws-sdk/client-dynamodb": "^3.908.0",
+    "@aws-sdk/client-sqs": "^3.908.0",
+    "@aws-sdk/client-ssm": "^3.908.0",
+    "@aws-sdk/lib-dynamodb": "^3.908.0",
+    "aws-cdk-lib": "2.257.0",
+    "constructs": "10.6.0",
+    "source-map-support": "0.5.21"
+  }
+}
