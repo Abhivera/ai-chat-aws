@@ -5,7 +5,7 @@ import { MainStack } from "../lib/main-stack";
 
 const app = new cdk.App();
 
-new MainStack(app, "ChatModeration", {
+new MainStack(app, "InstructorChat", {
   env: {
     account: process.env.CDK_DEFAULT_ACCOUNT,
     region: process.env.CDK_DEFAULT_REGION,

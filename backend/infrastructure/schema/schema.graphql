@@ -1,42 +1,66 @@
-type Message {
+type InstructorRequest {
+  userName: String
+  userMessage: String!
+  conversationHistory: [ConversationTurn!]
+}
+
+type InstructorResponse {
+  assistantMessage: String!
+  generatedAt: AWSDateTime!
+  status: String!
+}
+
+type ConversationTurn {
+  role: String!
+  content: String!
+}
+
+type InstructorReply {
+  userId: ID!
   messageId: ID!
-  userId: ID!
-  userName: String!
   userMessage: String!
+  assistantMessage: String!
   timestamp: AWSDateTime!
-  bedrockResponse: String
   modelId: String
+  request: InstructorRequest
+  response: InstructorResponse
 }
 
-input MessageInput {
+input InstructorRequestInput {
+  userName: String
+  userMessage: String!
+  conversationHistory: [ConversationTurnInput!]
+}
+
+input InstructorResponseInput {
+  assistantMessage: String!
+  generatedAt: AWSDateTime!
+  status: String!
+}
+
+input ConversationTurnInput {
+  role: String!
+  content: String!
+}
+
+input InstructorReplyInput {
+  userId: ID!
   messageId: ID!
-  userId: ID!
-  userName: String!
   userMessage: String!
+  assistantMessage: String!
   timestamp: AWSDateTime!
-  bedrockResponse: String
   modelId: String
-}
-
-type Notification {
-  userId: ID!
-  userMessage: String!
-}
-
-input NotificationInput {
-  userId: ID!
-  userMessage: String!
+  request: InstructorRequestInput
+  response: InstructorResponseInput
 }
 
 type Mutation {
-  broadcastMessage(message: MessageInput!): Message!
-  sendNotification(message: MessageInput!): Notification!
+  instructorReply(message: InstructorReplyInput!): InstructorReply!
 }
 
 type Subscription {
-  onBroadcastMessage: Message @aws_subscribe(mutations: ["broadcastMessage"])
-  onReceiveNotification(userId: ID!): Notification
-    @aws_subscribe(mutations: ["sendNotification"])
+  onInstructorReply(userId: ID!): InstructorReply
+    @aws_subscribe(mutations: ["instructorReply"])
 }
 
 type Query {

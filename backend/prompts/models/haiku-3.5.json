@@ -1,0 +1,12 @@
+{
+  "key": "haiku-3.5",
+  "modelId": "us.anthropic.claude-3-5-haiku-20241022-v1:0",
+  "displayName": "Anthropic Claude Haiku 3.5",
+  "outputKey": "Haiku35ModelUUID",
+  "systemPromptFile": "system/prof-morgan.md",
+  "parameters": {
+    "maxTokens": 1024,
+    "temperature": 0.7,
+    "topP": 0.9
+  }
+}

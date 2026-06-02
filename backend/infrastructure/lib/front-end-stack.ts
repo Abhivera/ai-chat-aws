@@ -30,7 +30,7 @@ export class FrontEnd extends cdk.NestedStack {
       {
         originAccessControlConfig: {
           description: "OAC for live-chat-bucket",
-          name: "ChatModeration-OriginAccessControl",
+          name: "InstructorChat-OriginAccessControl",
           originAccessControlOriginType: "s3",
           signingBehavior: "always",
           signingProtocol: "sigv4",

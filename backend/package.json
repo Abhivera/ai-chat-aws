@@ -5,6 +5,8 @@
   "scripts": {
     "build": "tsc",
     "watch": "tsc -w",
+    "typecheck:lambdas": "tsc --project tsconfig.lambdas.json",
+    "seed:prompt": "ts-node --project tsconfig.scripts.json scripts/seed-prompt.ts",
     "cdk": "cdk --app \"npx ts-node --project tsconfig.json --prefer-ts-exts infrastructure/bin/cdk.ts\""
   },
   "overrides": {

@@ -12,7 +12,7 @@ export class PromptSwitch extends cdk.NestedStack {
   constructor(scope: Construct, id: string, props: PromptSwitchProps) {
     super(scope, id, props);
 
-    this.promptSwitchParameterName = "/ChatModeration/ActiveModelUUID";
+    this.promptSwitchParameterName = "/InstructorChat/ActiveModelUUID";
 
     // Create SSM Parameter for active model UUID
     const activeModelParameter = new ssm.StringParameter(
@@ -22,7 +22,7 @@ export class PromptSwitch extends cdk.NestedStack {
         parameterName: this.promptSwitchParameterName,
         stringValue: "00000000-0000-0000-0000-000000000000",
         description:
-          "The UUID of the currently active model for chat moderation",
+          "The UUID of the currently active instructor model prompt",
         tier: ssm.ParameterTier.STANDARD,
       }
     );

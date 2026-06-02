@@ -14,7 +14,7 @@ export class Observability extends cdk.NestedStack {
     super(scope, id, props);
 
     const dashboard = new cloudwatch.Dashboard(this, "Monitoring", {
-      dashboardName: "ChatModeration-Monitoring",
+      dashboardName: "InstructorChat-Monitoring",
     });
 
     const METRIC_PERIOD = Duration.minutes(1);
@@ -158,20 +158,6 @@ export class Observability extends cdk.NestedStack {
       })
     );
 
-    // Add widget for number of messages redacted
-    dashboard.addWidgets(
-      new cloudwatch.SingleValueWidget({
-        title: `Number of messages unapproved`,
-        metrics: [
-          new cloudwatch.Metric({
-            metricName: "UnapprovedMessages",
-            namespace: "ChatModeration/Messages",
-            dimensionsMap: { ApplicationName: "ChatModeration" },
-            statistic: "Sum",
-            period: METRIC_PERIOD,
-          }),
-        ],
-      })
-    );
+    // Removed moderation-specific "unapproved messages" widget.
   }
 }

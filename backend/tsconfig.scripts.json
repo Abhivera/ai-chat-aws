@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "rootDir": ".",
+    "module": "commonjs"
+  },
+  "include": ["scripts/**/*.ts", "prompts/**/*.json"]
+}

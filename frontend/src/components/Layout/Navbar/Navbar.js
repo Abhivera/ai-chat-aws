@@ -1,11 +1,8 @@
-import React, { useState } from "react";
-import { FaRegBell } from "react-icons/fa6";
+import React from "react";
 import { useTranslation } from "react-i18next";
-import Notifications from "../Notifications/Notifications";
 import styles from "./Navbar.module.css";
 
-function Navbar({ notifications }) {
-  const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
+function Navbar() {
   const { t } = useTranslation();
 
   return (
@@ -14,23 +11,14 @@ function Navbar({ notifications }) {
     >
       <div className={`container-fluid ${styles.navbarContainer}`}>
         <div className={styles.navbarTitleContainer}>
-          <span className={styles.navbarTitle}>
-            <strong>{t("NAVBAR.TEXT.TITLE")}</strong>
-          </span>
+          <div>
+            <span className={styles.navbarTitle}>
+              <strong>{t("NAVBAR.TEXT.TITLE")}</strong>
+            </span>
+            <p className={styles.navbarSubtitle}>{t("NAVBAR.TEXT.SUBTITLE")}</p>
+          </div>
         </div>
-        <button
-          onClick={() => setIsNotificationsOpen(true)}
-          className={styles.notificationsButton}
-          aria-label={t("NAVBAR.ACTIONS.OPEN_NOTIFICATIONS")}
-        >
-          <FaRegBell />
-        </button>
       </div>
-      <Notifications
-        isOpen={isNotificationsOpen}
-        onClose={() => setIsNotificationsOpen(false)}
-        notifications={notifications}
-      />
     </nav>
   );
 }

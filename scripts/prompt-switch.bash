@@ -1,5 +1,8 @@
 #!/bin/bash
 
+# Prevent Git Bash on Windows from rewriting SSM paths like /InstructorChat/...
+export MSYS2_ARG_CONV_EXCL="*"
+
 # Store the path to the cdk-outputs.json file
 CDK_OUTPUTS_FILE="../backend/infrastructure/cdk-outputs.json"
   
@@ -53,11 +56,13 @@ esac
 echo -e "\n${YELLOW}[WARNING] Switching to $1 model and prompt (UUID: $NEW_ACTIVE_MODEL)..."
 
 # Update the SSM Parameter
+AWS_REGION="${AWS_REGION:-${AWS_DEFAULT_REGION:-ap-south-1}}"
 aws ssm put-parameter \
   --name "$PROMPT_SWITCH_PARAMETER_NAME" \
   --value "$NEW_ACTIVE_MODEL" \
   --type String \
-  --overwrite
+  --overwrite \
+  --region "$AWS_REGION"
 
 if [ $? -ne 0 ]; then
   echo -e "\n${RED}[ERROR] Failed to switch model and prompt.${NC}"

@@ -7,89 +7,65 @@ interface DatabaseProps extends cdk.NestedStackProps {
 }
 
 export class Database extends cdk.NestedStack {
-  public readonly approvedMessagesTableName: string;
-  public readonly unapprovedMessagesTableName: string;
-  public readonly hallucinationsTableName: string;
+  public readonly messagesTableName: string;
   public readonly promptStoreTableName: string;
 
   constructor(scope: Construct, id: string, props: DatabaseProps) {
     super(scope, id, props);
 
-    // DynamoDB Approved Messages Table
-    const approvedMessagesTable = new dynamodb.Table(
+    // DynamoDB Messages Table
+    // Access pattern:
+    // - list conversation turns for a user ordered by timestamp
+    // - lookup a specific turn by messageId
+    const messagesTable = new dynamodb.Table(
       this,
-      "ApprovedMessagesTable",
+      "MessagesTable",
       {
-        tableName: "ChatModeration-ApprovedMessagesTable",
+        tableName: "InstructorChat-MessagesTable",
         partitionKey: {
-          name: "messageId",
+          name: "userId",
+          type: dynamodb.AttributeType.STRING,
+        },
+        sortKey: {
+          name: "timestamp",
           type: dynamodb.AttributeType.STRING,
         },
         billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
         removalPolicy: cdk.RemovalPolicy.DESTROY,
-        pointInTimeRecovery: true,
+        pointInTimeRecoverySpecification: {
+          pointInTimeRecoveryEnabled: true,
+        },
       }
     );
 
-    // DynamoDB Unapproved Messages Table
-    const unapprovedMessagesTable = new dynamodb.Table(
-      this,
-      "UnapprovedMessagesTable",
-      {
-        tableName: "ChatModeration-UnapprovedMessagesTable",
-        partitionKey: {
-          name: "messageId",
-          type: dynamodb.AttributeType.STRING,
-        },
-        billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
-        removalPolicy: cdk.RemovalPolicy.DESTROY,
-        pointInTimeRecovery: true,
-      }
-    );
-
-    // DynamoDB Hallucinations Table
-    const hallucinationsTable = new dynamodb.Table(
-      this,
-      "HallucinationsTable",
-      {
-        tableName: "ChatModeration-HallucinationsTable",
-        partitionKey: {
-          name: "messageId",
-          type: dynamodb.AttributeType.STRING,
-        },
-        billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
-        removalPolicy: cdk.RemovalPolicy.DESTROY,
-        pointInTimeRecovery: true,
-      }
-    );
+    messagesTable.addGlobalSecondaryIndex({
+      indexName: "ByMessageId",
+      partitionKey: {
+        name: "messageId",
+        type: dynamodb.AttributeType.STRING,
+      },
+      projectionType: dynamodb.ProjectionType.ALL,
+    });
 
     // DynamoDB Prompt Store Table
     const promptStoreTable = new dynamodb.Table(this, "PromptStoreTable", {
-      tableName: "ChatModeration-PromptStoreTable",
+      tableName: "InstructorChat-PromptStoreTable",
       partitionKey: {
         name: "promptId",
         type: dynamodb.AttributeType.STRING,
       },
       billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
       removalPolicy: cdk.RemovalPolicy.DESTROY,
-      pointInTimeRecovery: true,
+      pointInTimeRecoverySpecification: {
+        pointInTimeRecoveryEnabled: true,
+      },
     });
 
     // Outputs
-    this.approvedMessagesTableName = approvedMessagesTable.tableName;
-    new cdk.CfnOutput(this, "ApprovedMessagesTableName", {
-      value: this.approvedMessagesTableName,
-      description: "DynamoDB Approved Messages Table Name",
-    });
-    this.unapprovedMessagesTableName = unapprovedMessagesTable.tableName;
-    new cdk.CfnOutput(this, "UnapprovedMessagesTableName", {
-      value: this.unapprovedMessagesTableName,
-      description: "DynamoDB Unapproved Messages Table Name",
-    });
-    this.hallucinationsTableName = hallucinationsTable.tableName;
-    new cdk.CfnOutput(this, "HallucinationsTableName", {
-      value: this.hallucinationsTableName,
-      description: "DynamoDB Hallucinations Table Name",
+    this.messagesTableName = messagesTable.tableName;
+    new cdk.CfnOutput(this, "MessagesTableName", {
+      value: this.messagesTableName,
+      description: "DynamoDB Messages Table Name",
     });
     this.promptStoreTableName = promptStoreTable.tableName;
     new cdk.CfnOutput(this, "PromptStoreTableName", {

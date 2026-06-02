@@ -1,26 +1,58 @@
 {
   "NAVBAR": {
     "TEXT": {
-      "TITLE": "Live Chat Content Moderation with generative AI on AWS"
-    },
-    "ACTIONS": {
-      "OPEN_NOTIFICATIONS": "Open notifications"
+      "TITLE": "AI Instructor Companion",
+      "SUBTITLE": "Learning support companion"
     }
   },
-  "NOTIFICATIONS": {
-    "TEXT": {
-      "TITLE": "Notification History"
+  "CHAT": {
+    "TITLE": "Learn with Prof. Morgan",
+    "SUBTITLE": "Private session · replies arrive in real time",
+    "INSTRUCTOR_NAME": "Prof. Morgan",
+    "SESSION": {
+      "DISPLAY_NAME": "Your name",
+      "EDIT": "Edit",
+      "SAVE": "Save",
+      "CLEAR": "Clear chat",
+      "CLEAR_CONFIRM": "Clear this conversation from this device?",
+      "CLEARED": "Conversation cleared."
+    },
+    "ACTIONS": {
+      "RECONNECT": "Reconnect",
+      "RECONNECTING": "Reconnecting ({{attempt}})…"
     },
     "STATUS": {
-      "EMPTY": "No notifications yet."
+      "CONNECTING": "Connecting…",
+      "CONNECTED": "Online",
+      "DISCONNECTED": "Offline",
+      "ERROR": "Connection error"
     },
-    "ACTIONS": {
-      "CLOSE": "Close notifications"
-    }
-  },
-  "MAIN_PAGE": {
-    "BADGES": {
-      "LIVE": "LIVE"
+    "EMPTY": {
+      "TITLE": "Start your session",
+      "HINT_READY": "Ask your question. Prof. Morgan will respond in a few seconds.",
+      "HINT_WAIT": "Connecting to your private session…"
+    },
+    "INPUT": {
+      "PLACEHOLDER": "Type your message…",
+      "PLACEHOLDER_DISCONNECTED": "Connect to start chatting…",
+      "SEND": "Send message",
+      "DISCLAIMER_HINT": "This is an AI instructor companion, not an emergency service."
+    },
+    "TYPING": "Prof. Morgan is typing…",
+    "SENT_PENDING": "Message sent…",
+    "ERRORS": {
+      "NOT_CONNECTED": "Not connected. Please wait or refresh the page.",
+      "SEND_FAILED": "Could not send message. Check your connection and try again.",
+      "RATE_LIMIT": "Too many requests. Please wait a moment and try again.",
+      "SUBSCRIPTION_FAILED": "Could not connect to your private session."
+    },
+    "DISCLAIMER": {
+      "TITLE": "Important notice",
+      "ITEMS": [
+        "This app provides AI teaching support only.",
+        "Use this app for learning guidance and study conversations.",
+        "Conversations are private to your browser session on this device."
+      ]
     }
   }
 }

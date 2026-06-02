@@ -1,7 +1,6 @@
 import * as cdk from "aws-cdk-lib";
 import { Construct } from "constructs";
 import { Database } from "./database-stack";
-import { Guardrail } from "./guardrail-stack";
 import { PromptSwitch } from "./prompt-switch-stack";
 import { Api } from "./api-stack";
 import { Waf } from './waf-stack';
@@ -16,13 +15,9 @@ export interface MainStackProps extends cdk.StackProps {
 }
 
 export class MainStack extends cdk.Stack {
-  public readonly approvedMessagesTableName: string;
-  public readonly unapprovedMessagesTableName: string;
-  public readonly hallucinationsTableName: string;
+  public readonly messagesTableName: string;
   public readonly promptStoreTableName: string;
   public readonly promptSwitchParameterName: string;
-  public readonly guardrailId: string;
-  public readonly guardrailVersion: string;
   public readonly restApiEndpoint: string;
   public readonly graphQlApiEndpoint: string;
   public readonly appSyncApiId: string;
@@ -43,11 +38,6 @@ export class MainStack extends cdk.Stack {
       stackName: "Database",
     });
 
-    // Guardrail Nested Stack
-    const guardrail = new Guardrail(this, "Guardrail", {
-      stackName: "Guardrail",
-    });
-
     // PromptSwitch Nested Stack (replacing FeatureToggle)
     const promptSwitch = new PromptSwitch(this, "PromptSwitch", {
       stackName: "PromptSwitch",
@@ -56,12 +46,8 @@ export class MainStack extends cdk.Stack {
     // API Nested Stack
     const api = new Api(this, "Api", {
       stackName: "Api",
-      approvedMessagesTableName: database.approvedMessagesTableName,
-      unapprovedMessagesTableName: database.unapprovedMessagesTableName,
-      hallucinationsTableName: database.hallucinationsTableName,
+      messagesTableName: database.messagesTableName,
       promptStoreTableName: database.promptStoreTableName,
-      guardrailId: guardrail.guardrailId,
-      guardrailVersion: guardrail.guardrailVersion,
       promptSwitchParameterName: promptSwitch.promptSwitchParameterName,
     });
 
@@ -97,35 +83,15 @@ export class MainStack extends cdk.Stack {
     });
 
     // Outputs
-    this.approvedMessagesTableName = database.approvedMessagesTableName;
-    new cdk.CfnOutput(this, "ApprovedMessagesTableName", {
-      value: this.approvedMessagesTableName,
-      description: "DynamoDB Approved Messages Table Name",
-    });
-    this.unapprovedMessagesTableName = database.unapprovedMessagesTableName;
-    new cdk.CfnOutput(this, "UnapprovedMessagesTableName", {
-      value: this.unapprovedMessagesTableName,
-      description: "DynamoDB Unapproved Messages Table Name",
-    });
-    this.hallucinationsTableName = database.hallucinationsTableName;
-    new cdk.CfnOutput(this, "HallucinationsTableName", {
-      value: this.hallucinationsTableName,
-      description: "DynamoDB HallucinationsTable Name",
+    this.messagesTableName = database.messagesTableName;
+    new cdk.CfnOutput(this, "MessagesTableName", {
+      value: this.messagesTableName,
+      description: "DynamoDB Messages Table Name",
     });
     this.promptStoreTableName = database.promptStoreTableName;
     new cdk.CfnOutput(this, "PromptStoreTableName", {
       value: this.promptStoreTableName,
       description: "DynamoDB Prompt Store Table Name",
-    });
-    this.guardrailId = guardrail.guardrailId;
-    new cdk.CfnOutput(this, "GuardrailId", {
-      value: this.guardrailId,
-      description: "Bedrock Guardrail ID",
-    });
-    this.guardrailVersion = guardrail.guardrailVersion;
-    new cdk.CfnOutput(this, "GuardrailVersionOutput", {
-      value: this.guardrailVersion,
-      description: "Bedrock Guardrail Version",
     });
     this.promptSwitchParameterName = promptSwitch.promptSwitchParameterName;
     new cdk.CfnOutput(this, "PromptSwitchParameterName", {

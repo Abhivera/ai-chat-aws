@@ -18,13 +18,13 @@ export class Waf extends cdk.Stack {
       },
     });
 
-    const webAcl = new waf.CfnWebACL(this, "ChatModeration-CloudFrontWAF", {
-      name: "ChatModeration-CloudFrontWAF",
+    const webAcl = new waf.CfnWebACL(this, "InstructorChat-CloudFrontWAF", {
+      name: "InstructorChat-CloudFrontWAF",
       scope: "CLOUDFRONT",
       defaultAction: { allow: {} },
       visibilityConfig: {
         cloudWatchMetricsEnabled: true,
-        metricName: "ChatModeration-CloudFrontWAF",
+        metricName: "InstructorChat-CloudFrontWAF",
         sampledRequestsEnabled: true,
       },
       rules: [

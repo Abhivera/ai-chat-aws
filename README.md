@@ -202,7 +202,7 @@ That is the only script required for an initial full deployment. It installs bac
 
 ## Deployment Validation
 
-After running the installation script (`./install.bash`), follow these steps to validate the successful deployment of your Live Chat Moderation system:
+After running the installation script (`./install.bash`), follow these steps to validate the successful deployment of your Live Chat Instructor system:
 
 1. Open the AWS CloudFormation console and verify the status of the stack named "ChatModeration". It should be in the "CREATE_COMPLETE" state.
 
@@ -258,7 +258,7 @@ If all these resources are present and correctly configured, your deployment has
 
 ## Running the Solution
 
-After installation, the application should be accessible via the CloudFront URL provided in the output. To test and use the Live Chat Moderation system:
+After installation, the application should be accessible via the CloudFront URL provided in the output. To test and use the Live Chat Instructor system:
 
 1. Open a web browser and navigate to the CloudFront Distribution Domain provided in `./install.bash` output or the CloudFormation stack outputs.
 
@@ -408,7 +408,7 @@ Remember to monitor your AWS usage and adjust service limits if needed as your c
 
 ## Cleanup
 
-To delete all resources associated with the Live Chat Moderation system:
+To delete all resources associated with the Live Chat Instructor system:
 
 1. Destroy the CDK stack:
 
@@ -419,9 +419,9 @@ To delete all resources associated with the Live Chat Moderation system:
 
 ## Next Steps
 
-To further enhance your Live Chat Moderation system:
+To further enhance your Live Chat Instructor system:
 
-1. Customize AI Prompts: Modify the prompts in the `insert-prompt.bash <model-name>` scripts to fine-tune the moderation criteria for your specific use case.
+1. Customize AI Prompts: Edit `backend/prompts/system/prof-morgan.md` and per-model settings under `backend/prompts/models/`, then run `insert-prompt.bash <model-name>` (or `npm run seed:prompt -- <model-name>` from `backend/`) to load them into DynamoDB.
 
 2. Implement User Authentication: Add user authentication to associate messages with verified user accounts.
 

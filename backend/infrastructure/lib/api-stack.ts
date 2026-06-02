@@ -13,12 +13,8 @@ import * as path from "path";
 
 interface ApiProps extends cdk.NestedStackProps {
   stackName: string;
-  approvedMessagesTableName: string;
-  unapprovedMessagesTableName: string;
-  hallucinationsTableName: string;
+  messagesTableName: string;
   promptStoreTableName: string;
-  guardrailId: string;
-  guardrailVersion: string;
   promptSwitchParameterName: string;
 }
 
@@ -33,7 +29,7 @@ export class Api extends cdk.NestedStack {
 
     // SQS FIFO Dead Letter Queue
     const deadLetterQueue = new sqs.Queue(this, "DeadLetterQueue", {
-      queueName: "ChatModeration-DeadLetterQueue.fifo",
+      queueName: "InstructorChat-DeadLetterQueue.fifo",
       fifo: true,
       contentBasedDeduplication: true,
       deduplicationScope: sqs.DeduplicationScope.MESSAGE_GROUP,
@@ -43,7 +39,7 @@ export class Api extends cdk.NestedStack {
 
     // SQS FIFO Queue
     const messageQueue = new sqs.Queue(this, "MessageQueue", {
-      queueName: "ChatModeration-MessageQueue.fifo",
+      queueName: "InstructorChat-MessageQueue.fifo",
       fifo: true,
       contentBasedDeduplication: true,
       deduplicationScope: sqs.DeduplicationScope.MESSAGE_GROUP,
@@ -59,14 +55,14 @@ export class Api extends cdk.NestedStack {
 
     // REST API CloudWatch Log Group
     const restApiLogGroup = new logs.LogGroup(this, "RestApiLogGroup", {
-      logGroupName: "ChatModeration-RestApiLogGroup",
+      logGroupName: "InstructorChat-RestApiLogGroup",
       retention: logs.RetentionDays.ONE_MONTH,
       removalPolicy: cdk.RemovalPolicy.DESTROY,
     });
 
     // REST API CORS
     const restApi = new apigateway.RestApi(this, "RestApi", {
-      restApiName: "ChatModeration-RestApi",
+      restApiName: "InstructorChat-RestApi",
       defaultCorsPreflightOptions: {
         allowOrigins: apigateway.Cors.ALL_ORIGINS,
         allowMethods: apigateway.Cors.ALL_METHODS,
@@ -124,7 +120,8 @@ export class Api extends cdk.NestedStack {
               "method.response.header.Access-Control-Allow-Origin": "'*'",
             },
             responseTemplates: {
-              "application/json": '{"message": "Message sent to SQS"}',
+              "application/json":
+                '{"status":"accepted","message":"Message queued for processing","messageId":"$input.json(\'$.message.messageId\')","requestId":"$context.requestId"}',
             },
           },
         ],
@@ -133,7 +130,7 @@ export class Api extends cdk.NestedStack {
 
     const validator = new apigateway.RequestValidator(
       this,
-      "ChatModerationValidator",
+      "InstructorChatValidator",
       {
         restApi: restApi,
         validateRequestBody: true,
@@ -163,6 +160,16 @@ export class Api extends cdk.NestedStack {
               userName: { type: apigateway.JsonSchemaType.STRING },
               userMessage: { type: apigateway.JsonSchemaType.STRING },
               timestamp: { type: apigateway.JsonSchemaType.STRING },
+              conversationHistory: {
+                type: apigateway.JsonSchemaType.ARRAY,
+                items: {
+                  type: apigateway.JsonSchemaType.OBJECT,
+                  properties: {
+                    role: { type: apigateway.JsonSchemaType.STRING },
+                    content: { type: apigateway.JsonSchemaType.STRING },
+                  },
+                },
+              },
             },
           },
         },
@@ -187,12 +194,12 @@ export class Api extends cdk.NestedStack {
     });
 
     // REST API WAF WebACL
-    const webAcl = new wafv2.CfnWebACL(this, "ChatModeration-ApiGatewayWAF", {
+    const webAcl = new wafv2.CfnWebACL(this, "InstructorChat-ApiGatewayWAF", {
       defaultAction: { allow: {} },
       scope: "REGIONAL",
       visibilityConfig: {
         cloudWatchMetricsEnabled: true,
-        metricName: "ChatModeration-ApiGatewayWAF",
+        metricName: "InstructorChat-ApiGatewayWAF",
         sampledRequestsEnabled: true,
       },
       rules: [
@@ -239,7 +246,7 @@ export class Api extends cdk.NestedStack {
 
     // AppSync GraphQL API
     const graphQlApi = new appsync.GraphqlApi(this, "GraphQLApi", {
-      name: "ChatModeration-GraphQLApi",
+      name: "InstructorChat-GraphQLApi",
       definition: appsync.Definition.fromFile(
         path.join(__dirname, "..", "schema", "schema.graphql")
       ),
@@ -259,10 +266,10 @@ export class Api extends cdk.NestedStack {
 
     // Lambda Function Role
     const lambdaRole = new iam.Role(this, "ApiLambdaRole", {
-      roleName: "ChatModeration-Api-LambdaRole",
+      roleName: "InstructorChat-Api-LambdaRole",
       assumedBy: new iam.ServicePrincipal("lambda.amazonaws.com"),
       inlinePolicies: {
-        ["ChatModeration-Api-DynamoDBReadPolicy"]: new iam.PolicyDocument({
+        ["InstructorChat-Api-DynamoDBReadPolicy"]: new iam.PolicyDocument({
           statements: [
             new iam.PolicyStatement({
               effect: iam.Effect.ALLOW,
@@ -273,31 +280,18 @@ export class Api extends cdk.NestedStack {
             }),
           ],
         }),
-        ["ChatModeration-Api-DynamoDBWritePolicy"]: new iam.PolicyDocument({
+        ["InstructorChat-Api-DynamoDBWritePolicy"]: new iam.PolicyDocument({
           statements: [
             new iam.PolicyStatement({
               effect: iam.Effect.ALLOW,
               actions: ["dynamodb:DescribeTable", "dynamodb:PutItem"],
               resources: [
-                `arn:aws:dynamodb:${this.region}:${this.account}:table/${props.approvedMessagesTableName}`,
-                `arn:aws:dynamodb:${this.region}:${this.account}:table/${props.unapprovedMessagesTableName}`,
-                `arn:aws:dynamodb:${this.region}:${this.account}:table/${props.hallucinationsTableName}`,
+                `arn:aws:dynamodb:${this.region}:${this.account}:table/${props.messagesTableName}`,
               ],
             }),
           ],
         }),
-        ["ChatModeration-Api-BedrockGuardrailPolicy"]: new iam.PolicyDocument({
-          statements: [
-            new iam.PolicyStatement({
-              effect: iam.Effect.ALLOW,
-              actions: ["bedrock:ApplyGuardrail"],
-              resources: [
-                `arn:aws:bedrock:${this.region}:${this.account}:guardrail/${props.guardrailId}`,
-              ],
-            }),
-          ],
-        }),
-        ["ChatModeration-Api-BedrockModelPolicy"]: new iam.PolicyDocument({
+        ["InstructorChat-Api-BedrockModelPolicy"]: new iam.PolicyDocument({
           statements: [
             new iam.PolicyStatement({
               effect: iam.Effect.ALLOW,
@@ -320,7 +314,7 @@ export class Api extends cdk.NestedStack {
             }),
           ],
         }),
-        ["ChatModeration-Api-SSMPolicy"]: new iam.PolicyDocument({
+        ["InstructorChat-Api-SSMPolicy"]: new iam.PolicyDocument({
           statements: [
             new iam.PolicyStatement({
               effect: iam.Effect.ALLOW,
@@ -331,7 +325,7 @@ export class Api extends cdk.NestedStack {
             }),
           ],
         }),
-        ["ChatModeration-Api-SQSPolicy"]: new iam.PolicyDocument({
+        ["InstructorChat-Api-SQSPolicy"]: new iam.PolicyDocument({
           statements: [
             new iam.PolicyStatement({
               effect: iam.Effect.ALLOW,
@@ -345,19 +339,18 @@ export class Api extends cdk.NestedStack {
             }),
           ],
         }),
-        ["ChatModeration-Api-AppSyncPolicy"]: new iam.PolicyDocument({
+        ["InstructorChat-Api-AppSyncPolicy"]: new iam.PolicyDocument({
           statements: [
             new iam.PolicyStatement({
               effect: iam.Effect.ALLOW,
               actions: ["appsync:GraphQL"],
               resources: [
-                `${graphQlApi.arn}/types/Mutation/fields/broadcastMessage`,
-                `${graphQlApi.arn}/types/Mutation/fields/sendNotification`,
+                `${graphQlApi.arn}/types/Mutation/fields/instructorReply`,
               ],
             }),
           ],
         }),
-        ["ChatModeration-Api-CloudWatch"]: new iam.PolicyDocument({
+        ["InstructorChat-Api-CloudWatch"]: new iam.PolicyDocument({
           statements: [
             new iam.PolicyStatement({
               effect: iam.Effect.ALLOW,
@@ -371,7 +364,7 @@ export class Api extends cdk.NestedStack {
             }),
           ],
         }),
-        ["ChatModeration-Api-Xray"]: new iam.PolicyDocument({
+        ["InstructorChat-Api-Xray"]: new iam.PolicyDocument({
           statements: [
             new iam.PolicyStatement({
               effect: iam.Effect.ALLOW,
@@ -393,13 +386,14 @@ export class Api extends cdk.NestedStack {
       this,
       "MessageProcessorFunction",
       {
-        functionName: "ChatModeration-MessageProcessor",
+        functionName: "InstructorChat-MessageProcessor",
         entry: path.join(
           __dirname,
           "../..",
-          "functions",
+          "src",
+          "lambdas",
           "message-processor",
-          "index.ts"
+          "handler.ts"
         ),
         handler: "handler",
         runtime: lambda.Runtime.NODEJS_20_X,
@@ -418,13 +412,9 @@ export class Api extends cdk.NestedStack {
           },
         },
         environment: {
-          APPROVED_MESSAGES_TABLE: props.approvedMessagesTableName,
-          UNAPPROVED_MESSAGES_TABLE: props.unapprovedMessagesTableName,
-          HALLUCINATIONS_TABLE: props.hallucinationsTableName,
+          MESSAGES_TABLE: props.messagesTableName,
           PROMPT_TABLE: props.promptStoreTableName,
           SSM_PARAMETER_NAME: props.promptSwitchParameterName,
-          GUARDRAIL_IDENTIFIER: props.guardrailId,
-          GUARDRAIL_VERSION: props.guardrailVersion,
           DLQ_QUEUE_URL: deadLetterQueue.queueUrl,
           GRAPHQL_API_ENDPOINT: graphQlApi.graphqlUrl,
           APPSYNC_API_KEY: graphQlApi.apiKey || "",
@@ -442,21 +432,14 @@ export class Api extends cdk.NestedStack {
 
     // AppSync Lambda Data Source
     const lambdaDataSource = graphQlApi.addLambdaDataSource(
-      "ChatModerationLambdaDataSource",
+      "InstructorChatLambdaDataSource",
       messageProcessorFunction
     );
 
     // AppSync Resolvers
-    lambdaDataSource.createResolver("BroadcastMessageResolver", {
+    lambdaDataSource.createResolver("InstructorReplyResolver", {
       typeName: "Mutation",
-      fieldName: "broadcastMessage",
-      requestMappingTemplate: appsync.MappingTemplate.lambdaRequest(),
-      responseMappingTemplate: appsync.MappingTemplate.lambdaResult(),
-    });
-
-    lambdaDataSource.createResolver("SendNotificationResolver", {
-      typeName: "Mutation",
-      fieldName: "sendNotification",
+      fieldName: "instructorReply",
       requestMappingTemplate: appsync.MappingTemplate.lambdaRequest(),
       responseMappingTemplate: appsync.MappingTemplate.lambdaResult(),
     });
@@ -466,25 +449,25 @@ export class Api extends cdk.NestedStack {
     new cdk.CfnOutput(this, "RestApiEndpoint", {
       value: this.restApiEndpoint,
       description: "REST API Endpoint",
-      exportName: "RestApiEndpoint",
+      exportName: `${cdk.Stack.of(this).stackName}-RestApiEndpoint`,
     });
     this.graphQlApiEndpoint = graphQlApi.graphqlUrl;
     new cdk.CfnOutput(this, "GraphQlApiEndpoint", {
       value: this.graphQlApiEndpoint,
       description: "GraphQL Api Endpoint",
-      exportName: "GraphQlApiEndpoint",
+      exportName: `${cdk.Stack.of(this).stackName}-GraphQlApiEndpoint`,
     });
     this.appSyncApiKey = graphQlApi.apiKey || "";
     new cdk.CfnOutput(this, "AppSyncApiKey", {
       value: this.appSyncApiKey,
       description: "AppSync API Key",
-      exportName: "AppSyncApiKey",
+      exportName: `${cdk.Stack.of(this).stackName}-AppSyncApiKey`,
     });
     this.deadLetterQueueName = deadLetterQueue.queueName;
     new cdk.CfnOutput(this, "DeadLetterQueueName", {
       value: this.deadLetterQueueName,
       description: "Dead Letter Queue Name",
-      exportName: "DeadLetterQueueName",
+      exportName: `${cdk.Stack.of(this).stackName}-DeadLetterQueueName`,
     });
   }
 }

@@ -10,8 +10,10 @@ infrastructure/bin/*.js
 infrastructure/bin/*.d.ts
 infrastructure/lib/*.js
 infrastructure/lib/*.d.ts
-functions/**/*.js
-functions/**/*.d.ts
+src/**/*.js
+src/**/*.d.ts
+scripts/**/*.js
+scripts/**/*.d.ts
 
 # Environment files
 .env

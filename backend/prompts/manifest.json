@@ -1,0 +1,5 @@
+{
+  "version": 1,
+  "defaultSystemPrompt": "system/prof-morgan.md",
+  "models": ["titan", "haiku", "haiku-3.5", "llama", "nova-micro"]
+}
