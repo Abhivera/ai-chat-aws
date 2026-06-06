@@ -3,29 +3,19 @@
   "version": "0.1.0",
   "private": true,
   "dependencies": {
-    "@apollo/client": "4.2.0",
-    "@faker-js/faker": "10.4.0",
+    "@emoji-mart/data": "^1.1.2",
+    "@emoji-mart/react": "^1.1.1",
     "@testing-library/jest-dom": "6.9.1",
     "@testing-library/react": "16.3.2",
     "@testing-library/user-event": "14.6.1",
     "axios": "1.16.1",
-    "graphql": "16.14.0",
-    "graphql-ws": "6.0.8",
-    "i18next": "23.15.1",
-    "i18next-browser-languagedetector": "8.0.0",
-    "i18next-http-backend": "2.6.1",
     "moment": "2.30.1",
     "react": "18.3.1",
     "react-dom": "18.3.1",
-    "react-i18next": "15.0.2",
     "react-icons": "5.6.0",
-    "react-router-dom": "6.30.3",
     "react-scripts": "5.0.1",
     "react-toastify": "11.1.0",
-    "react-window": "2.2.7",
-    "ulid": "3.0.2",
-    "uuid": "14.0.0",
-    "web-vitals": "5.2.0"
+    "ulid": "3.0.2"
   },
   "scripts": {
     "start": "react-scripts start",
@@ -60,8 +50,6 @@
     "cookie": "0.7.0"
   },
   "devDependencies": {
-    "@babel/plugin-proposal-private-property-in-object": "7.21.11",
-    "source-map-explorer": "2.5.3",
-    "typescript": "4.9.5"
+    "@babel/plugin-proposal-private-property-in-object": "7.21.11"
   }
 }

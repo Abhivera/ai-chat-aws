@@ -20,10 +20,11 @@ export const toWebSocketUrl = (url) => {
 export const getAppSyncHost = (graphqlEndpoint) =>
   graphqlEndpoint.replace(/^https?:\/\//i, "").replace(/\/graphql\/?$/i, "");
 
-export const REST_API_ENDPOINT = getEnv("REACT_APP_REST_API_ENDPOINT");
+export const AUTH_API_ENDPOINT = getEnv("REACT_APP_AUTH_API_ENDPOINT");
 export const GRAPHQL_API_ENDPOINT = getEnv("REACT_APP_GRAPHQL_API_ENDPOINT");
 export const GRAPHQL_REAL_TIME_API_ENDPOINT = toWebSocketUrl(
   getEnv("REACT_APP_GRAPHQL_REAL_TIME_API_ENDPOINT")
 );
-export const APPSYNC_API_KEY = getEnv("REACT_APP_APPSYNC_API_KEY");
 export const APPSYNC_HOST = getAppSyncHost(GRAPHQL_API_ENDPOINT);
+
+export const TOKEN_STORAGE_KEY = "p2p_token";

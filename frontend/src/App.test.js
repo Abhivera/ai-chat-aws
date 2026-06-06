@@ -1,8 +1,16 @@
-import { render, screen } from '@testing-library/react';
-import App from './App';
+import { render, screen } from "@testing-library/react";
+import App from "./App";
 
-test('renders learn react link', () => {
+jest.mock("./hooks/useAuthUser", () => ({
+  useAuthUser: () => ({
+    isAuthenticated: false,
+    isLoading: false,
+    login: jest.fn(),
+    register: jest.fn(),
+  }),
+}));
+
+test("renders auth page when not authenticated", () => {
   render(<App />);
-  const linkElement = screen.getByText(/learn react/i);
-  expect(linkElement).toBeInTheDocument();
+  expect(screen.getByText(/P2P Chat/i)).toBeInTheDocument();
 });

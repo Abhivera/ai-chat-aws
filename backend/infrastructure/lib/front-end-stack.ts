@@ -4,24 +4,16 @@ import * as cloudfront from "aws-cdk-lib/aws-cloudfront";
 import * as iam from "aws-cdk-lib/aws-iam";
 import { Construct } from "constructs";
 
-interface FrontEndProps extends cdk.NestedStackProps {
-  stackName: string;
-  webAclArn: string;
-  crossRegionReferences: boolean;
-  env?: {
-    region?: string;
-    account?: string;
-  };
-}
-
-export class FrontEnd extends cdk.NestedStack {
+export class FrontEnd extends Construct {
   public readonly s3BucketStaticAssetsName: string;
   public readonly s3BucketStaticAssetsDomainName: string;
   public readonly cloudFrontDistributionId: string;
   public readonly cloudFrontDistributionDomain: string;
 
-  constructor(scope: Construct, id: string, props: FrontEndProps) {
-    super(scope, id, props);
+  constructor(scope: Construct, id: string) {
+    super(scope, id);
+
+    const { account } = cdk.Stack.of(this);
 
     // CloudFront Origin Access Control
     const cloudFrontOriginAccessControl = new cloudfront.CfnOriginAccessControl(
@@ -30,7 +22,7 @@ export class FrontEnd extends cdk.NestedStack {
       {
         originAccessControlConfig: {
           description: "OAC for live-chat-bucket",
-          name: "InstructorChat-OriginAccessControl",
+          name: "P2PChat-OriginAccessControl",
           originAccessControlOriginType: "s3",
           signingBehavior: "always",
           signingProtocol: "sigv4",
@@ -111,7 +103,6 @@ export class FrontEnd extends cdk.NestedStack {
             prefix: "cloudfront-logs/",
             includeCookies: false,
           },
-          webAclId: props.webAclArn,
         },
       }
     );
@@ -126,33 +117,16 @@ export class FrontEnd extends cdk.NestedStack {
         resources: [s3BucketStaticAssets.arnForObjects("*")],
         conditions: {
           StringEquals: {
-            "AWS:SourceArn": `arn:aws:cloudfront::${this.account}:distribution/${cloudFrontDistribution.attrId}`,
+            "AWS:SourceArn": `arn:aws:cloudfront::${account}:distribution/${cloudFrontDistribution.attrId}`,
           },
         },
       })
     );
 
-    // Outputs
     this.s3BucketStaticAssetsName = s3BucketStaticAssets.bucketName;
-    new cdk.CfnOutput(this, "CfnOutputS3BucketStaticAssetsName", {
-      key: "S3BucketStaticAssetsName",
-      value: this.s3BucketStaticAssetsName,
-    });
     this.s3BucketStaticAssetsDomainName =
       s3BucketStaticAssets.bucketRegionalDomainName;
-    new cdk.CfnOutput(this, "CfnOutputS3BucketStaticAssetsDomainName", {
-      key: "S3BucketStaticAssetsDomainName",
-      value: this.s3BucketStaticAssetsDomainName,
-    });
     this.cloudFrontDistributionId = cloudFrontDistribution.attrId;
-    new cdk.CfnOutput(this, "CfnOutputCloudFrontDistributionId", {
-      key: "CloudFrontDistributionId",
-      value: this.cloudFrontDistributionId,
-    });
     this.cloudFrontDistributionDomain = cloudFrontDistribution.attrDomainName;
-    new cdk.CfnOutput(this, "CfnOutputCloudFrontDistributionDomain", {
-      key: "CloudFrontDistributionDomain",
-      value: this.cloudFrontDistributionDomain,
-    });
   }
 }

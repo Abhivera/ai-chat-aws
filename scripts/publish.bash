@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# Prevent Git Bash on Windows from rewriting paths (e.g. SSM /InstructorChat/...)
+# Prevent Git Bash on Windows from rewriting paths (e.g. SSM /P2PChat/...)
 export MSYS2_ARG_CONV_EXCL="*"
 
 # Load optional root .env for profile/region defaults
@@ -30,16 +30,15 @@ CDK_OUTPUTS_FILE="../backend/infrastructure/cdk-outputs.json"
 
 # Refresh outputs from CloudFormation so S3/API endpoints match the live stack
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-bash "$SCRIPT_DIR/refresh-outputs.bash" "${STACK_NAME:-InstructorChat}"
+bash "$SCRIPT_DIR/refresh-outputs.bash" "${STACK_NAME:-P2PChat}"
 check_status "Refresh cdk-outputs.json"
 
 # Get the stack name from the cdk-outputs.json file
 STACK_NAME=$(jq -r 'keys[0]' "$CDK_OUTPUTS_FILE")
 
 # Extract and export the necessary values
-REST_API_ENDPOINT=$(jq -r '.'"$STACK_NAME"'.RestApiEndpoint' "$CDK_OUTPUTS_FILE")
+AUTH_API_ENDPOINT=$(jq -r '.'"$STACK_NAME"'.AuthApiEndpoint' "$CDK_OUTPUTS_FILE")
 GRAPHQL_API_ENDPOINT=$(jq -r '.'"$STACK_NAME"'.GraphQlApiEndpoint' "$CDK_OUTPUTS_FILE")
-APPSYNC_API_KEY=$(jq -r '.'"$STACK_NAME"'.AppSyncApiKey' "$CDK_OUTPUTS_FILE")
 S3_BUCKET_STATIC_ASSETS_NAME=$(jq -r '.'"$STACK_NAME"'.S3BucketStaticAssetsName' "$CDK_OUTPUTS_FILE")
 CLOUDFRONT_DISTRIBUTION_ID=$(jq -r '.'"$STACK_NAME"'.CloudFrontDistributionId' "$CDK_OUTPUTS_FILE")
 CLOUDFRONT_DISTRIBUTION_DOMAIN=$(jq -r '.'"$STACK_NAME"'.CloudFrontDistributionDomain' "$CDK_OUTPUTS_FILE")
@@ -56,10 +55,9 @@ cd "$REACT_PROJECT_DIR" > /dev/null
 # Write CRA production environment file instead of mutating source code
 echo -e "\n${BLUE}[INFO] Writing .env.production for front-end build...${NC}"
 cat << EOF > ./.env.production
-REACT_APP_REST_API_ENDPOINT=${REST_API_ENDPOINT}
+REACT_APP_AUTH_API_ENDPOINT=${AUTH_API_ENDPOINT}
 REACT_APP_GRAPHQL_API_ENDPOINT=${GRAPHQL_API_ENDPOINT}
 REACT_APP_GRAPHQL_REAL_TIME_API_ENDPOINT=${GRAPHQL_REAL_TIME_API_ENDPOINT}
-REACT_APP_APPSYNC_API_KEY=${APPSYNC_API_KEY}
 EOF
 check_status "Write .env.production"
 
@@ -80,17 +78,6 @@ aws s3 sync build/ "s3://${S3_BUCKET_STATIC_ASSETS_NAME}" --delete --region "$AW
 check_status "S3 sync"
 
 cd - > /dev/null
-
-# Update Locust configuration file for testing
-echo -e "\n${BLUE}[INFO] Updating Locust configuration file for testing...${NC}"
-cat << EOF > ../tests/locust/locust.conf
-locustfile = locust_test.py
-host = "${REST_API_ENDPOINT%%/messages}"
-users = 100
-spawn-rate = 10
-run-time = 2m
-EOF
-check_status "Update Locust"
 
 # Create a CloudFront invalidation
 echo -e "\n${BLUE}[INFO] Creating CloudFront invalidation...${NC}"

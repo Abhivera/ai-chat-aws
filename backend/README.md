@@ -1,99 +1,63 @@
-# Backend
+# P2P Chat — Backend
 
-AWS CDK infrastructure and Lambda handlers for the AI instructor chat backend.
+AWS CDK nested stacks and Node.js Lambda handlers.
 
 ## Layout
 
 ```
-backend/
-├── infrastructure/     # CDK stacks (API, DB, WAF, etc.)
-├── prompts/            # Version-controlled system prompts + model configs
-├── scripts/            # Operational scripts (seed prompts)
-├── src/
-│   ├── lambdas/        # Lambda entrypoints (one folder per function)
-│   └── shared/         # Reusable runtime code (Bedrock, AppSync, DynamoDB)
-├── package.json
-└── tsconfig*.json
+infrastructure/     CDK stacks + GraphQL schema
+src/lambdas/        auth-handler, jwt-authorizer, p2p-user-manager, p2p-message-router
+src/shared/         DynamoDB helpers, JWT, AppSync IAM client
 ```
 
 ## Commands
 
-| Command | Description |
-|---------|-------------|
-| `npm run build` | Compile CDK TypeScript |
-| `npm run cdk deploy` | Deploy stacks (from `backend/`) |
-| `npm run typecheck:lambdas` | Type-check Lambda/shared code |
-| `npm run seed:prompt -- <key>` | Seed one model prompt into DynamoDB |
-
-## Deploy flow
-
-1. `npm install` in `backend/`
-2. `npm run cdk deploy` (or use repo `scripts/install.bash`)
-3. Seed all models: run `insert-prompt.bash` for each key, or `npm run seed:prompt -- <key>`
-4. `scripts/prompt-switch.bash <key>` to set the active model via SSM
-
-See the root [README.md](../README.md) for full environment and operations guidance.
-
-## Chat API structure
-
-The chat pipeline has two API contracts:
-
-1. **REST ingestion** (`POST /messages`) for user message enqueue.
-2. **AppSync subscription event** (`onInstructorReply`) for async instructor response.
-
-### REST request body
-
-```json
-{
-  "message": {
-    "messageId": "01JZ...",
-    "userId": "user-123",
-    "userName": "Abhijit",
-    "userMessage": "How do I prepare for my exam?",
-    "timestamp": "2026-06-02T06:30:00.000Z",
-    "conversationHistory": [
-      { "role": "user", "content": "Hi" },
-      { "role": "assistant", "content": "Hello! How can I help?" }
-    ]
-  }
-}
+```bash
+npm install
+npm run typecheck:lambdas
+npm run cdk:synth
+npm run cdk:deploy
 ```
 
-### REST success response
+**When to run `cdk:deploy`:** infrastructure, GraphQL schema, Lambda, or shared backend code changes. Frontend-only UI work does not need a CDK deploy — use `../scripts/publish.bash` instead. After deploy, republish the frontend if stack outputs (API URLs) changed. See the root [README](../README.md#when-to-deploy-backend-vs-frontend).
 
-```json
-{
-  "status": "accepted",
-  "message": "Message queued for processing",
-  "messageId": "01JZ...",
-  "requestId": "api-gw-request-id"
-}
+**First-time setup:** bootstrap CDK once in your deployment region:
+
+```bash
+npm run cdk:bootstrap
 ```
 
-### AppSync `InstructorReply` payload
+All resources deploy to `CDK_DEFAULT_REGION` (default `ap-south-1`). API Gateway uses a **regional** WAF in the same region; CloudFront has no separate WAF stack.
 
-`request` and `response` are the canonical nested structures.
+## Lambdas
 
-```json
-{
-  "userId": "user-123",
-  "messageId": "01JZ...",
-  "userMessage": "How do I prepare for my exam?",
-  "assistantMessage": "Let's break exam prep into a weekly plan...",
-  "timestamp": "2026-06-02T06:30:00.000Z",
-  "modelId": "anthropic.claude-3-haiku-20240307-v1:0",
-  "request": {
-    "userName": "Abhijit",
-    "userMessage": "How do I prepare for my exam?",
-    "conversationHistory": [
-      { "role": "user", "content": "Hi" },
-      { "role": "assistant", "content": "Hello! How can I help?" }
-    ]
-  },
-  "response": {
-    "assistantMessage": "Let's break exam prep into a weekly plan...",
-    "generatedAt": "2026-06-02T06:30:02.100Z",
-    "status": "success"
-  }
-}
+| Function | Role |
+|----------|------|
+| `P2PChat-AuthHandler` | Register / login (bcrypt + JWT) |
+| `P2PChat-JwtAuthorizer` | AppSync Lambda authorizer |
+| `P2PChat-UserManager` | Queries + `createConversation` |
+| `P2PChat-MessageRouter` | `sendMessage`, `markAsRead`, `updatePresence` |
+
+Internal subscription fan-out uses IAM-signed calls to `deliverMessage` and `updateMessageStatus` (None resolvers).
+
+## JWT secret
+
+Parameter: `/P2PChat/JwtSecret` (SSM String). Create or rotate:
+
+```bash
+../scripts/set-jwt-secret.bash "<secret>"
 ```
+
+## DynamoDB schema & seed users
+
+See [docs/DYNAMODB.md](docs/DYNAMODB.md) for table keys, GSIs, and item shapes.
+
+After deploy, seed demo accounts (`alice`, `bob`, `carol` / password `pass123`):
+
+```bash
+npm run seed:users
+npm run seed:users -- --with-chat   # alice↔bob conversation + sample messages
+npm run seed:users -- --force       # overwrite existing seed users
+```
+
+Or from repo root: `./scripts/seed-users.bash --with-chat`

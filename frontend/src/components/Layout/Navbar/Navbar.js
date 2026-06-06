@@ -1,23 +1,17 @@
 import React from "react";
-import { useTranslation } from "react-i18next";
 import styles from "./Navbar.module.css";
 
-function Navbar() {
-  const { t } = useTranslation();
-
+function Navbar({ displayName, onOpenProfile, onSignOut }) {
   return (
-    <nav
-      className={`navbar navbar-light ${styles.customPadding} ${styles.navBarColor}`}
-    >
-      <div className={`container-fluid ${styles.navbarContainer}`}>
-        <div className={styles.navbarTitleContainer}>
-          <div>
-            <span className={styles.navbarTitle}>
-              <strong>{t("NAVBAR.TEXT.TITLE")}</strong>
-            </span>
-            <p className={styles.navbarSubtitle}>{t("NAVBAR.TEXT.SUBTITLE")}</p>
-          </div>
-        </div>
+    <nav className={styles.nav}>
+      <span className={styles.brand}>💬 P2P Chat</span>
+      <div className={styles.actions}>
+        <button type="button" className={styles.profileBtn} onClick={onOpenProfile}>
+          👤 {displayName}
+        </button>
+        <button type="button" className={styles.signOut} onClick={onSignOut}>
+          Sign Out
+        </button>
       </div>
     </nav>
   );

@@ -1,70 +1,82 @@
-type InstructorRequest {
-  userName: String
-  userMessage: String!
-  conversationHistory: [ConversationTurn!]
+type User {
+  userId: ID!
+  username: String!
+  displayName: String!
+  avatarColor: String
+  isOnline: Boolean!
+  lastSeen: AWSDateTime
 }
 
-type InstructorResponse {
-  assistantMessage: String!
-  generatedAt: AWSDateTime!
+type Message @aws_iam @aws_lambda {
+  messageId: ID!
+  conversationId: ID!
+  senderId: ID!
+  senderName: String!
+  content: String!
+  type: String!
+  timestamp: AWSDateTime!
   status: String!
+  readBy: [ID]
 }
 
-type ConversationTurn {
-  role: String!
+type Conversation {
+  conversationId: ID!
+  participants: [User!]!
+  lastMessageContent: String
+  lastMessageAt: AWSDateTime
+  unreadCount: Int!
+  updatedAt: AWSDateTime!
+}
+
+type MessagePage {
+  items: [Message!]!
+  nextToken: String
+}
+
+input MessageInput {
+  messageId: ID!
+  conversationId: ID!
+  senderId: ID!
+  senderName: String!
+  content: String!
+  type: String!
+  timestamp: AWSDateTime!
+  status: String!
+  readBy: [ID]
+}
+
+input SendMessageInput {
+  conversationId: ID!
   content: String!
 }
 
-type InstructorReply {
-  userId: ID!
-  messageId: ID!
-  userMessage: String!
-  assistantMessage: String!
-  timestamp: AWSDateTime!
-  modelId: String
-  request: InstructorRequest
-  response: InstructorResponse
-}
-
-input InstructorRequestInput {
-  userName: String
-  userMessage: String!
-  conversationHistory: [ConversationTurnInput!]
-}
-
-input InstructorResponseInput {
-  assistantMessage: String!
-  generatedAt: AWSDateTime!
-  status: String!
-}
-
-input ConversationTurnInput {
-  role: String!
-  content: String!
-}
-
-input InstructorReplyInput {
-  userId: ID!
-  messageId: ID!
-  userMessage: String!
-  assistantMessage: String!
-  timestamp: AWSDateTime!
-  modelId: String
-  request: InstructorRequestInput
-  response: InstructorResponseInput
-}
-
-type Mutation {
-  instructorReply(message: InstructorReplyInput!): InstructorReply!
-}
-
-type Subscription {
-  onInstructorReply(userId: ID!): InstructorReply
-    @aws_subscribe(mutations: ["instructorReply"])
+input CreateConversationInput {
+  participantUserIds: [ID!]!
 }
 
 type Query {
-  getDummyData: String
+  getMe: User!
+  getConversations: [Conversation!]!
+  getMessages(conversationId: ID!, limit: Int, nextToken: String): MessagePage!
+  searchUsers(query: String!): [User!]!
+}
+
+type Mutation {
+  sendMessage(input: SendMessageInput!): Message!
+  createConversation(input: CreateConversationInput!): Conversation!
+  markAsRead(conversationId: ID!, messageId: ID!): Boolean
+  updatePresence(isOnline: Boolean!): User
+  deliverMessage(message: MessageInput!): Message! @aws_iam
+  updateMessageStatus(messageId: ID!, conversationId: ID!, status: String!): Message @aws_iam
+}
+
+type Subscription {
+  onNewMessage(conversationId: ID!): Message
+    @aws_subscribe(mutations: ["deliverMessage"])
+  onMessageStatusUpdate(conversationId: ID!): Message
+    @aws_subscribe(mutations: ["updateMessageStatus"])
+  onPresenceUpdate(userId: ID!): User
+    @aws_subscribe(mutations: ["updatePresence"])
 }
 
 schema {

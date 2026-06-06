@@ -1,430 +1,147 @@
-# Live Chat Content Moderation with generative AI on AWS
+# P2P Chat (AWS)
 
-> This repository uses a **single documentation file** (`README.md`) as the source of truth for setup, deployment, usage, and operations.
-
-## Table of Contents
-
-- [Overview](#overview)
-- [Architecture](#architecture)
-- [Features](#features)
-- [Prerequisites](#prerequisites)
-- [Environment Configuration](#environment-configuration)
-- [Deployment](#deployment)
-  - [Which scripts to run first](#which-scripts-to-run-first)
-  - [Script execution order](#script-execution-order)
-- [Deployment Validation](#deployment-validation)
-- [Usage](#usage)
-  - [Running the Application](#running-the-application)
-  - [Switching Prompts/Models](#switching-promptsmodels)
-  - [Updating the Front-End](#updating-the-front-end)
-  - [Moderation Guidelines](#moderation-guidelines)
-- [Monitoring and Observability](#monitoring-and-observability)
-- [Performance and Scalability](#performance-and-scalability)
-- [Security Considerations](#security-considerations)
-- [Cleanup](#cleanup)
-- [Next Steps](#next-steps)
-
-## Overview
-
-The **Live Chat Content Moderation with generative AI on AWS** project is a scalable, multilingual, real-time chat moderation system designed for live chat platforms. It leverages AWS services and generative AI to automatically filter and moderate chat messages, ensuring a safe and engaging environment for users.
-
-## Architecture
-
-This solution utilizes several AWS services to create a robust and scalable architecture:
-
-- **Amazon API Gateway**: Handles incoming WebSocket connections and REST API requests;
-- **AWS Lambda**: Processes messages and interacts with other services;
-- **Amazon DynamoDB**: Stores chat messages, approved messages, and moderation prompts;
-- **Amazon SQS**: Manages message queues for reliable processing;
-- **AWS AppSync**: Facilitates real-time updates using GraphQL subscriptions;
-- **Amazon Bedrock**: Provides generative AI capabilities for message moderation;
-- **Amazon CloudFront & S3**: Hosts and serves the front-end application;
-- **AWS WAF**: Protects your web applications from common exploits;
-- **AWS CDK**: Defines and deploys the infrastructure as code.
-
-### System Architecture Diagram
-
-![System Architecture Diagram](live-chat-moderation-gen-ai-architecture-diagram.png)
-
-## Features
-
-- Real-time chat moderation using generative AI;
-- Scalable WebSocket connections for live chat;
-- Multiple AI model support with easy switching;
-- Front-end React application for chat interface;
-- Comprehensive observability and monitoring;
-- Secure and compliant with AWS best practices.
-
-### Cost
-
-The solution utilizes several AWS services, each contributing to the overall cost. Key services include:
-
-1. Amazon API Gateway: Charges based on the number of API calls and data transfer;
-2. AWS Lambda: Costs depend on the number of requests, duration, and memory allocated;
-3. Amazon DynamoDB: Pricing based on read/write capacity units or on-demand pricing;
-4. Amazon SQS: Charges per million requests;
-5. AWS AppSync: Costs based on the number of API requests and real-time updates;
-6. Amazon Bedrock: Pricing varies by model and is based on the number of input and output tokens;
-7. Amazon CloudFront: Charges for data transfer and number of requests;
-8. AWS WAF: Charges on the number of web ACLs, number of rules per web ACL, and number of web requests;
-9. Amazon CloudWatch: Costs for log ingestion, storage, and dashboard usage;
-10. AWS Systems Manager Parameter Store: Standard parameters are free, advanced parameters have a nominal cost.
-
-Here is an example of a monthly cost estimate based on 1,000 users, 1,000,000 messages sent and 200,000,000 token usage based on N. Virginia (us-east-1):
-
-| AWS service                        | Dimensions                                                                     | Cost [USD] |
-| ---------------------------------- | ------------------------------------------------------------------------------ | ---------- |
-| Amazon CloudFront                  | 1,000 users requesting 64 MBs of Static Assets                                 | $7.84      |
-| AWS WAF                            | 2 Web ACLs + 2 Rules + 1,000,000 of requests                                   | $13.20     |
-| Amazon Simple Storage Service (S3) | 16 MBs of Static Assets                                                        | $4.03      |
-| Amazon API Gateway                 | 1,000,000 REST API Requests                                                    | $3.50      |
-| Amazon Simple Queue Service (SQS)  | 1,000,000 Messages                                                             | $0.01      |
-| AWS Lambda                         | 1,000,000 of Lambda Executions with 256 MBs of RAM and 2000ms average duration | $8.53      |
-| AWS AppSync                        | 1,000,000 of API requests and 1,000 of connected clients with 1 hour duration  | $10.29     |
-| Amazon Bedrock                     | 200,000,000 of input + output tokens                                           | $30.20     |
-| Amazon Bedrock Guardrails          | 5,000 text units (1,000,000 messages with 200 characters average)              | $3.75      |
-| AWS Systems Manager                | 1 SSM Query per minute                                                         | $0.01      |
-| Amazon DynamoDB                    | Reads from Prompt Store and 1,000,000 Writes to Messages Tables                | $2.27      |
-| Amazon CloudWatch                  | 34 Metrics, 1 Dashboard, 1 GB of Logs                                          | $11.21     |
-| AWS X-Ray                          | 20% sample of 1,000,000 messages                                               | $1.20      |
-
-For a more accurate cost estimate, use the AWS Pricing Calculator and input your expected usage patterns.
-
-### Supported AI Models
-
-The system supports four different AI models for chat moderation:
-
-1. **Anthropic Claude Haiku**: Claude 3 Haiku is Anthropic's fastest, most compact model for near-instant responsiveness. It answers simple queries and requests with speed. Customers will be able to build seamless AI experiences that mimic human interactions. Claude 3 Haiku can process images and return text outputs, and features a 200K context window.
-
-2. **Amazon Titan**: Amazon Titan Text Premier is an advanced, high-performance, and cost-effective LLM engineered to deliver superior performance for enterprise-grade text generation applications, including optimized performance for retrieval-augmented generation (RAG) and Agents.
-
-3. **Meta Llama**: Meta Llama 3 is an accessible, open large language model (LLM) designed for developers, researchers, and businesses to build, experiment, and responsibly scale their generative AI ideas. Part of a foundational system, it serves as a bedrock for innovation in the global community. Ideal for limited computational power and resources, edge devices, and faster training times.
-
-4. **Amazon Nova Micro**: Amazon Nova family of models offer customers multiple price performance operating points to best optimize between accuracy, speed, and cost. Amazon Nova Micro is a text only model that delivers the lowest latency responses at the lowest cost per inference among Nova family.
-
-Each model has its own strengths and characteristics. You can switch between these models using the `prompt-switch.bash` script.
+Real-time user-to-user chat on AWS: custom JWT auth, AppSync GraphQL subscriptions, DynamoDB, API Gateway, Lambda, CDK, React frontend on S3/CloudFront.
 
 ## Prerequisites
 
-- AWS Account;
-- AWS CLI configured with your credentials with permissions configured;
-- [Node.js installed (version 20.x or later) in your system](https://nodejs.org/en/download/package-manager);
-- Appropriate permissions to install npm packages in your system;
-- [Git installed in your system](https://git-scm.com/downloads);
-- [jq installed in your system](https://jqlang.github.io/jq/download/).
+- Node.js 20+, npm 10.8+, AWS CLI, `jq`
+- AWS credentials with permission to deploy CDK resources
+- Copy `backend/.env.example` → `backend/.env` and set `AWS_PROFILE`, `CDK_DEFAULT_ACCOUNT`, `CDK_DEFAULT_REGION`
 
-## Environment Configuration
+## First-time setup (full stack)
 
-This repository includes production-ready environment templates:
+Run once per AWS account/region (or when standing up a new environment):
 
-- Root template: `.env.example` (optional repo-level script defaults)
-- Backend template: `backend/.env.example` (backend/CDK deployment defaults)
-- Frontend template: `frontend/.env.example` (used by Create React App variables)
+```bash
+# 1. Bootstrap CDK (once per account/region)
+cd backend && npm run cdk:bootstrap
 
-Copy templates before running scripts:
+# 2. Deploy backend + publish frontend (or use the all-in-one script)
+cd ../scripts && ./install.bash
 
-```
-cp .env.example .env
-cp backend/.env.example backend/.env
-cp frontend/.env.example frontend/.env.local
-```
+# 3. Set JWT signing secret (required before login works)
+./set-jwt-secret.bash "your-strong-secret"
 
-For cloud deployments, `scripts/publish.bash` now generates `frontend/.env.production` from CDK outputs instead of rewriting source files.
-
-Edit `.env` and `backend/.env` if you need a specific AWS profile or region.
-
-## Deployment
-
-All deployment scripts live in the `scripts/` directory. Run them from that directory (paths inside the scripts are relative to it).
-
-### Which scripts to run first
-
-For a **first-time deploy**, prepare the environment, then run a single entry-point script. You do not need to run the other scripts manually unless you are doing a custom or partial deployment.
-
-**Before any script:**
-
-1. Meet the [Prerequisites](#prerequisites) (AWS account, AWS CLI configured, Node.js 20+, npm, `jq`, Git).
-2. Clone the repository and go to the project root:
-
-   ```
-   git clone https://github.com/aws-samples/live-chat-content-moderation-with-genai-on-aws.git
-   cd live-chat-content-moderation-with-genai-on-aws
-   ```
-
-3. Copy the environment templates:
-
-   ```
-   cp .env.example .env
-   cp backend/.env.example backend/.env
-   cp frontend/.env.example frontend/.env.local
-   ```
-
-4. Change into the scripts directory:
-
-   ```
-   cd scripts
-   ```
-
-**First script to run:**
-
-```
-./install.bash
+# 4. Optional: seed demo users
+cd ../backend && npm run seed:users -- --with-chat
 ```
 
-That is the only script required for an initial full deployment. It installs backend dependencies, deploys the CDK stacks, seeds prompts, sets the default model, and publishes the front end.
+Open the CloudFront URL from the deploy output. Demo login: `alice` / `pass123`.
 
-### Script execution order
+On **Git Bash (Windows)**, do not pass bare paths like `/P2PChat/...` to scripts — MSYS may rewrite them. Use the provided scripts instead.
 
-`install.bash` runs the following steps automatically:
+---
 
-| Step | What runs |
-| ---- | --------- |
-| 1 | Dependency checks (Node.js, npm, AWS CLI, `jq`) |
-| 2 | `npm install` in `backend/` and CDK deploy (all stacks) |
-| 3 | `insert-prompt.bash` for each model: `titan`, `haiku`, `haiku-3.5`, `llama`, `nova-micro` |
-| 4 | `prompt-switch.bash haiku` (sets the default moderation model) |
-| 5 | `publish.bash` (writes `frontend/.env.production`, builds the React app, syncs to S3, invalidates CloudFront) |
+## When to deploy backend vs frontend
 
-**After install:**
+| What changed | Deploy backend | Deploy frontend |
+|--------------|:--------------:|:---------------:|
+| CDK stacks (`backend/infrastructure/`) | Yes | No* |
+| Lambda handlers (`backend/src/lambdas/`) | Yes | No |
+| Shared Lambda code (`backend/src/shared/`) | Yes | No |
+| GraphQL schema (`schema.graphql`) | Yes | No* |
+| DynamoDB access patterns / table config | Yes | No |
+| JWT secret rotation | SSM only† | No |
+| React UI, styles, hooks (`frontend/src/`) | No | Yes |
+| Frontend dependencies only (`frontend/package.json`) | No | Yes |
 
-- Open the chat UI at the **CloudFront URL** printed when `publish.bash` completes.
-- To switch models later: `./prompt-switch.bash <model-name>` (e.g. `haiku`, `titan`, `llama`).
-- After front-end code changes only: `./publish.bash` (no need to re-run `install.bash`).
+\* **Republish the frontend** after a backend deploy if API endpoints or stack outputs changed (new stack, region, or recreated API Gateway/AppSync). The UI bakes endpoints into the production build.
 
-**Manual deployment (optional):** If you deploy infrastructure yourself with CDK, run the scripts in this order from `scripts/`:
+† Use `./scripts/set-jwt-secret.bash` — no CDK redeploy required.
 
-1. Deploy backend (from `backend/`): `npm install` then `npm run cdk -- deploy --all --require-approval never --outputs-file infrastructure/cdk-outputs.json`
-2. `./insert-prompt.bash <model-name>` for each model you want in the prompt store
-3. `./prompt-switch.bash <model-name>` to activate one model
-4. `./publish.bash` to build and deploy the front end
+### Deploy backend (CDK)
 
-**Local front-end development (optional):** To work on the React UI without redeploying AWS, install and run from `frontend/` (`npm install`, `npm start`). The chat APIs will not work until CDK has been deployed and `publish.bash` has written production endpoints (or you configure `frontend/.env.local` with valid API URLs).
+Use when anything under `backend/` that affects AWS infrastructure or Lambdas changes.
 
-## Deployment Validation
-
-After running the installation script (`./install.bash`), follow these steps to validate the successful deployment of your Live Chat Instructor system:
-
-1. Open the AWS CloudFormation console and verify the status of the stack named "ChatModeration". It should be in the "CREATE_COMPLETE" state.
-
-2. Check the outputs of the CloudFormation stack for the following key resources:
-
-   - REST API Endpoint
-   - GraphQL API Endpoint
-   - CloudFront Distribution Domain
-
-3. Verify the creation of DynamoDB tables:
-
-   ```
-   aws dynamodb list-tables --query "TableNames[?contains(@, 'ChatModeration')]"
-   ```
-
-You should see four tables: ApprovedMessagesTable, UnapprovedMessagesTable, HallucinationsTable, and PromptStoreTable.
-
-4. Confirm the Lambda function deployment:
-
-   ```
-   aws lambda get-function --function-name ChatModeration-MessageProcessorFunction
-   ```
-
-This should return details about the deployed function.
-
-5. Verify the SQS queues:
-
-   ```
-   aws sqs list-queues --queue-name-prefix ChatModeration
-   ```
-
-You should see two queues: MessageQueue.fifo and DeadLetterQueue.fifo.
-
-6. Check the AppSync API:
-
-   ```
-   aws appsync list-graphql-apis --query "graphqlApis[?name=='ChatModeration-GraphQLApi']"
-   ```
-
-This should return details about your GraphQL API.
-
-7. Verify the CloudFront distribution:
-
-   ```
-   aws cloudfront list-distributions --query "DistributionList.Items"
-   ```
-
-You should see details of your CloudFront distribution.
-
-If all these resources are present and correctly configured, your deployment has been successful.
-
-## Usage
-
-## Running the Solution
-
-After installation, the application should be accessible via the CloudFront URL provided in the output. To test and use the Live Chat Instructor system:
-
-1. Open a web browser and navigate to the CloudFront Distribution Domain provided in `./install.bash` output or the CloudFormation stack outputs.
-
-2. You should see the chat interface. Try sending various types of messages:
-
-- A normal, non-offensive message: "Hello, how is everyone doing today?"
-- A message containing mild profanity: "This stream is damn good!"
-- A message with hate speech or discrimination: "I hate [directed message]"
-
-3. Observe the behavior:
-
-- Normal messages should appear in the chat;
-- Mildly offensive messages may or may not be blocked, depending on the AI model's judgment;
-- Hate speech or discriminatory messages should be blocked, and you should receive a notification.
-
-4. To test the real-time nature of the chat, open the application in two different browser windows and send messages from both. You should see messages appear in real-time on both screens.
-
-5. To verify the multilingual support, try sending messages in different languages.
-
-Expected Output:
-
-- Approved messages appear in the chat interface;
-- Blocked messages trigger a notification to the user;
-- The chat updates in real-time across multiple browser windows.
-
-### Switching Prompts/Models
-
-To switch between different AI models or prompts:
-
-```
-./prompt-switch.bash <model-name>
+```bash
+cd backend
+npm install
+npm run cdk:deploy
 ```
 
-Replace `<model-name>` with one of the available options: `titan`, `haiku`, `haiku-3.5`, `llama` or `nova-micro`. The aforementioned `./install.bash` script configures Anthropic Claude Haiku to be used by default.
+This updates CloudFormation, Lambdas, AppSync, DynamoDB, API Gateway, S3 bucket, and CloudFront distribution config. It writes `backend/infrastructure/cdk-outputs.json`.
 
-### Updating the Front-End
+After backend deploy, **either**:
 
-After making changes to the front-end code, deploy updates using:
+- **Production:** republish the frontend so `.env.production` picks up new endpoints (see below), or  
+- **Local dev:** refresh `frontend/.env.local` from stack outputs (see [Local frontend development](#local-frontend-development)).
 
-```
+### Deploy frontend only
+
+Use when you only changed the React app and the live stack’s API URLs are unchanged.
+
+```bash
+cd scripts
 ./publish.bash
 ```
 
-This script will build the React application and update the S3 bucket and CloudFront distribution. On first deploy, `install.bash` runs it for you; use `publish.bash` directly when you change front-end code later.
+This script:
 
-### Scripts Usage
+1. Refreshes `cdk-outputs.json` from the live CloudFormation stack  
+2. Writes `frontend/.env.production` with `AuthApiEndpoint`, GraphQL HTTP, and realtime `wss://` URLs  
+3. Builds the React app and syncs `build/` to the S3 static bucket  
+4. Invalidates the CloudFront cache
 
-| Script | Purpose | When to run |
-| ------ | ------- | ----------- |
-| `install.bash` | Full first-time deploy (CDK + prompts + front end) | Once, for initial setup |
-| `insert-prompt.bash <model>` | Add or update a model prompt in DynamoDB | After deploy; also run by `install.bash` |
-| `prompt-switch.bash <model>` | Switch the active Bedrock model | Any time; default set by `install.bash` |
-| `publish.bash` | Build and deploy the React app to S3/CloudFront | After front-end changes; also run by `install.bash` |
+Override stack name: `STACK_NAME=YourStack ./publish.bash`
 
-The scripts must be executed from the `scripts/` directory. Running from another path may cause failures because relative paths to `backend/` and `frontend/` will be wrong.
+### Deploy both (backend + frontend)
 
-See [Which scripts to run first](#which-scripts-to-run-first) and [Script execution order](#script-execution-order) for the recommended workflow.
+Use when:
 
-### Moderation Guidelines
+- First deploy to an environment  
+- You changed backend **and** frontend in the same session  
+- API endpoints or stack outputs may have changed  
 
-The AI models use the following prompt as the main guideline for moderating chat messages:
-
-```
-Instructions:
-You are a moderation bot tasked with identifying and preventing the spread of harmful, aggressive, racist, or toxic messages in a live stream chat. Analyze the context and intent of the message, not just specific words. Respond only with y for safe messages or n for harmful messages. Do not provide any explanation.
-Consider these guidelines when evaluating:
-1. Hate speech or discrimination
-2. Explicit threats of violence
-3. Severe profanity
-4. Bullying or harassment
-5. Spam or excessive self-promotion
-6. Selling or advertising products
-7. Sharing personal information
-8. Encouraging self-harm or illegal activities
-If a message is ambiguous, err on the side of caution and allow it.
-Your entire response MUST be either y or n, nothing else.
+```bash
+cd scripts
+./install.bash          # cdk:deploy + publish.bash
 ```
 
-This prompt instructs the AI to evaluate messages based on various criteria and respond with a simple 'y' for safe messages or 'n' for harmful ones.
+Or manually: `cd backend && npm run cdk:deploy`, then `cd ../scripts && ./publish.bash`.
 
-## Monitoring and Observability
+---
 
-The project includes a CloudWatch dashboard for monitoring key metrics:
+## Architecture
 
-- Bedrock model invocations and latency;
-- SQS queue metrics;
-- Lambda function metrics;
-- API Gateway request counts.
+- **REST** `POST /auth/register`, `POST /auth/login` → JWT  
+- **AppSync** queries/mutations (JWT authorizer) + WebSocket subscriptions  
+- **DynamoDB** users, conversations, messages  
+- **No** Cognito, Firebase, or SQS  
 
-Access the dashboard named "ChatModeration-Monitoring" in the Amazon CloudWatch console.
-You can also add a service trace map to the CloudWatch dashboard by doing the following steps:
+## Local frontend development
 
-1. Access the X-Ray Trace Map in CloudWatch:
-   a. Open the CloudWatch console.
-   b. In the left navigation pane, under the X-Ray Traces section, select Trace Map.
-2. Add the Service Map to the CloudWatch Dashboard:
-   a. Within the Trace Map view, click on the Actions menu.
-   b. Choose Add to dashboard.
-   c. Select the dashboard named "ChatModeration-Monitoring".
+No S3/CloudFront publish needed. Point the dev server at the **already deployed** stack:
 
-## Performance and Scalability
+1. Ensure the backend stack is deployed (`npm run cdk:deploy` in `backend/`).  
+2. Copy `frontend/.env.example` → `frontend/.env.local`.  
+3. Fill values from `backend/infrastructure/cdk-outputs.json` (or run `cd scripts && ./refresh-outputs.bash` first):
 
-The Live Chat Moderation with Generative AI system is built on AWS services, which provide high scalability and performance. However, it's important to be aware of AWS service quotas and limits that may affect the system's scalability:
+   | `.env.local` variable | Stack output / rule |
+   |-----------------------|---------------------|
+   | `REACT_APP_AUTH_API_ENDPOINT` | `AuthApiEndpoint` |
+   | `REACT_APP_GRAPHQL_API_ENDPOINT` | `GraphQlApiEndpoint` |
+   | `REACT_APP_GRAPHQL_REAL_TIME_API_ENDPOINT` | Same host as GraphQL, replace `appsync-api` → `appsync-realtime-api`, `https://` → `wss://` |
 
-1. **API Gateway**: Limits on the number of WebSocket connections and API requests per second;
-2. **Lambda**: Concurrent execution limits and individual function timeout limits;
-3. **DynamoDB**: Read and write capacity units, which affect the rate of database operations;
-4. **SQS**: Message throughput and retention limits;
-5. **Bedrock**: API call rate limits and token limits for AI model invocations.
+```bash
+cd frontend && npm install && npm start
+```
 
-To test the system's performance and identify potential bottlenecks, you can use Locust for load testing. The project includes a Locust configuration file located at `../tests/locust/locust.conf`. This file is automatically updated with the correct API endpoint when you run the `publish.bash` script.
+Redeploy **backend** when APIs or auth behavior change; redeploy **frontend to S3** only when you want production users to see UI changes.
 
-To use Locust:
+## Scripts
 
-1. Install Locust:
+| Script | Purpose |
+|--------|---------|
+| `scripts/install.bash` | Bootstrap (if needed) + CDK deploy + frontend publish |
+| `scripts/publish.bash` | Build and sync frontend to S3 (no CDK) |
+| `scripts/refresh-outputs.bash` | Refresh `cdk-outputs.json` from CloudFormation |
+| `scripts/set-jwt-secret.bash` | Create/update SSM JWT secret |
+| `scripts/seed-users.bash` | Seed DynamoDB demo users |
 
-   ```
-   pip install locust
-   ```
+Default stack name: `P2PChat`. See `backend/README.md` and `frontend/README.md` for component details.
 
-2. Navigate to the Locust test directory:
+## Tear down
 
-   ```
-   cd ../tests/locust
-   ```
-
-3. Run Locust:
-
-   ```
-   locust
-   ```
-
-4. Open a web browser and go to `http://localhost:8089` to access the Locust web interface.
-
-5. Enter the number of users to simulate, spawn rate, and other test parameters.
-
-6. Start the test and monitor the results to identify performance bottlenecks or scalability issues.
-
-Remember to monitor your AWS usage and adjust service limits if needed as your chat moderation system scales.
-
-## Security Considerations
-
-- DynamoDB tables use encryption at rest;
-- Lambda functions use least-privilege IAM roles;
-- S3 bucket for static assets is not publicly accessible;
-- CloudFront distribution uses HTTPS.
-
-## Cleanup
-
-To delete all resources associated with the Live Chat Instructor system:
-
-1. Destroy the CDK stack:
-
-   ```
-   cd backend/infrastructure
-   cdk destroy --all
-   ```
-
-## Next Steps
-
-To further enhance your Live Chat Instructor system:
-
-1. Customize AI Prompts: Edit `backend/prompts/system/prof-morgan.md` and per-model settings under `backend/prompts/models/`, then run `insert-prompt.bash <model-name>` (or `npm run seed:prompt -- <model-name>` from `backend/`) to load them into DynamoDB.
-
-2. Implement User Authentication: Add user authentication to associate messages with verified user accounts.
-
-
-
-
+```bash
+cd backend && npm run cdk -- destroy
+```

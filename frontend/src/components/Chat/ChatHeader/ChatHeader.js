@@ -1,47 +1,39 @@
 import React from "react";
-import { useTranslation } from "react-i18next";
-import { CONNECTION } from "../../../hooks/useAppSyncInstructorSubscription";
+import PresenceIndicator from "../PresenceIndicator/PresenceIndicator";
 import styles from "./ChatHeader.module.css";
 
-function ChatHeader({ connectionStatus, onReconnect, reconnectAttempt }) {
-  const { t } = useTranslation();
+function getInitials(name) {
+  return (name || "?")
+    .split(" ")
+    .map((p) => p[0])
+    .join("")
+    .slice(0, 2)
+    .toUpperCase();
+}
 
-  const connectionLabel = {
-    [CONNECTION.CONNECTING]: t("CHAT.STATUS.CONNECTING"),
-    [CONNECTION.CONNECTED]: t("CHAT.STATUS.CONNECTED"),
-    [CONNECTION.DISCONNECTED]: t("CHAT.STATUS.DISCONNECTED"),
-    [CONNECTION.ERROR]: t("CHAT.STATUS.ERROR"),
-  }[connectionStatus];
+function ChatHeader({ contact, presence }) {
+  if (!contact) {
+    return (
+      <header className={styles.header}>
+        <span className={styles.placeholder}>Select a conversation</span>
+      </header>
+    );
+  }
 
-  const showReconnect =
-    connectionStatus === CONNECTION.ERROR ||
-    connectionStatus === CONNECTION.DISCONNECTED;
+  const isOnline = presence?.isOnline ?? contact.isOnline;
+  const lastSeen = presence?.lastSeen ?? contact.lastSeen;
 
   return (
-    <header className={styles.chatHeader}>
-      <div className={styles.titleBlock}>
-        <h2 className={styles.chatTitle}>{t("CHAT.TITLE")}</h2>
-        <p className={styles.chatSubtitle}>{t("CHAT.SUBTITLE")}</p>
+    <header className={styles.header}>
+      <div
+        className={styles.avatar}
+        style={{ background: contact.avatarColor || "#00BFA5" }}
+      >
+        {getInitials(contact.displayName)}
       </div>
-      <div className={styles.statusActions}>
-        <span
-          className={`${styles.connectionBadge} ${styles[connectionStatus]}`}
-          title={connectionLabel}
-        >
-          <span className={styles.connectionDot} aria-hidden />
-          {connectionLabel}
-        </span>
-        {showReconnect && (
-          <button
-            type="button"
-            className={styles.reconnectButton}
-            onClick={onReconnect}
-          >
-            {reconnectAttempt > 0
-              ? t("CHAT.ACTIONS.RECONNECTING", { attempt: reconnectAttempt })
-              : t("CHAT.ACTIONS.RECONNECT")}
-          </button>
-        )}
+      <div>
+        <h2 className={styles.name}>{contact.displayName}</h2>
+        <PresenceIndicator isOnline={isOnline} lastSeen={lastSeen} />
       </div>
     </header>
   );

@@ -6,13 +6,19 @@
     "build": "tsc",
     "watch": "tsc -w",
     "typecheck:lambdas": "tsc --project tsconfig.lambdas.json",
-    "seed:prompt": "ts-node --project tsconfig.scripts.json scripts/seed-prompt.ts",
-    "cdk": "cdk --app \"npx ts-node --project tsconfig.json --prefer-ts-exts infrastructure/bin/cdk.ts\""
+    "seed:users": "ts-node --project tsconfig.scripts.json scripts/seed-users.ts",
+    "cdk": "cdk --app \"npx ts-node --project tsconfig.json --prefer-ts-exts infrastructure/bin/cdk.ts\"",
+    "cdk:synth": "npm run cdk -- synth",
+    "cdk:bootstrap": "bash ../scripts/bootstrap-cdk.bash",
+    "cdk:deploy": "npm run cdk -- deploy --require-approval never --outputs-file infrastructure/cdk-outputs.json"
   },
   "overrides": {
     "cross-spawn": "7.0.5"
   },
   "devDependencies": {
+    "@types/aws-lambda": "^8.10.145",
+    "@types/bcryptjs": "^2.4.6",
+    "@types/jsonwebtoken": "^9.0.5",
     "@types/jest": "30.0.0",
     "@types/node": "25.9.1",
     "aws-cdk": "2.1125.0",
@@ -23,13 +29,17 @@
     "typescript": "5.9.2"
   },
   "dependencies": {
-    "@aws-sdk/client-bedrock-runtime": "^3.908.0",
+    "@aws-crypto/sha256-js": "^5.2.0",
     "@aws-sdk/client-dynamodb": "^3.908.0",
-    "@aws-sdk/client-sqs": "^3.908.0",
     "@aws-sdk/client-ssm": "^3.908.0",
+    "@aws-sdk/credential-provider-node": "^3.908.0",
     "@aws-sdk/lib-dynamodb": "^3.908.0",
+    "@smithy/protocol-http": "^4.1.0",
+    "@smithy/signature-v4": "^4.2.0",
     "aws-cdk-lib": "2.257.0",
+    "bcryptjs": "^2.4.3",
     "constructs": "10.6.0",
+    "jsonwebtoken": "^9.0.2",
     "source-map-support": "0.5.21"
   }
 }

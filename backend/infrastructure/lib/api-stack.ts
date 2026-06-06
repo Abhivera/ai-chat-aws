@@ -4,65 +4,279 @@ import * as appsync from "aws-cdk-lib/aws-appsync";
 import * as iam from "aws-cdk-lib/aws-iam";
 import * as lambda from "aws-cdk-lib/aws-lambda";
 import * as logs from "aws-cdk-lib/aws-logs";
-import * as sqs from "aws-cdk-lib/aws-sqs";
 import * as wafv2 from "aws-cdk-lib/aws-wafv2";
 import { aws_lambda_nodejs as nodejs } from "aws-cdk-lib";
-import { Construct } from "constructs";
 import { Tracing } from "aws-cdk-lib/aws-lambda";
+import { Construct } from "constructs";
 import * as path from "path";
 
-interface ApiProps extends cdk.NestedStackProps {
-  stackName: string;
+interface ApiProps {
+  usersTableName: string;
+  conversationsTableName: string;
   messagesTableName: string;
-  promptStoreTableName: string;
-  promptSwitchParameterName: string;
+  jwtSecretParameterName: string;
 }
 
-export class Api extends cdk.NestedStack {
-  public readonly restApiEndpoint: string;
+const lambdaBundling: nodejs.BundlingOptions = {
+  minify: true,
+  sourceMap: true,
+  target: "es2020",
+  format: nodejs.OutputFormat.ESM,
+  mainFields: ["module", "main"],
+  // esbuild ESM output breaks CommonJS deps (e.g. bcryptjs) that call require()
+  // at runtime ("Dynamic require of X is not supported"). Provide a real
+  // require() in the ESM scope via createRequire.
+  banner:
+    "import { createRequire as topLevelCreateRequire } from 'module'; const require = topLevelCreateRequire(import.meta.url);",
+  esbuildArgs: {
+    "--tree-shaking": "true",
+    "--platform": "node",
+  },
+};
+
+export class Api extends Construct {
+  public readonly authApiEndpoint: string;
   public readonly graphQlApiEndpoint: string;
-  public readonly appSyncApiKey: string;
-  public readonly deadLetterQueueName: string;
+  public readonly graphQlRealtimeEndpoint: string;
 
   constructor(scope: Construct, id: string, props: ApiProps) {
-    super(scope, id, props);
+    super(scope, id);
 
-    // SQS FIFO Dead Letter Queue
-    const deadLetterQueue = new sqs.Queue(this, "DeadLetterQueue", {
-      queueName: "InstructorChat-DeadLetterQueue.fifo",
-      fifo: true,
-      contentBasedDeduplication: true,
-      deduplicationScope: sqs.DeduplicationScope.MESSAGE_GROUP,
-      fifoThroughputLimit: sqs.FifoThroughputLimit.PER_MESSAGE_GROUP_ID,
-      retentionPeriod: cdk.Duration.days(14),
-    });
+    const { region, account } = cdk.Stack.of(this);
 
-    // SQS FIFO Queue
-    const messageQueue = new sqs.Queue(this, "MessageQueue", {
-      queueName: "InstructorChat-MessageQueue.fifo",
-      fifo: true,
-      contentBasedDeduplication: true,
-      deduplicationScope: sqs.DeduplicationScope.MESSAGE_GROUP,
-      fifoThroughputLimit: sqs.FifoThroughputLimit.PER_MESSAGE_GROUP_ID,
-      deliveryDelay: cdk.Duration.seconds(0), // No delay
-      visibilityTimeout: cdk.Duration.seconds(300), // 5 minutes
-      retentionPeriod: cdk.Duration.days(14),
-      deadLetterQueue: {
-        queue: deadLetterQueue,
-        maxReceiveCount: 3,
+    const usersTableArn = `arn:aws:dynamodb:${region}:${account}:table/${props.usersTableName}`;
+    const conversationsTableArn = `arn:aws:dynamodb:${region}:${account}:table/${props.conversationsTableName}`;
+    const messagesTableArn = `arn:aws:dynamodb:${region}:${account}:table/${props.messagesTableName}`;
+    const jwtParamArn = `arn:aws:ssm:${region}:${account}:parameter${props.jwtSecretParameterName}`;
+
+    const jwtAuthorizerFunction = new nodejs.NodejsFunction(this, "JwtAuthorizerFunction", {
+      functionName: "P2PChat-JwtAuthorizer",
+      entry: path.join(__dirname, "../..", "src/lambdas/jwt-authorizer/handler.ts"),
+      handler: "handler",
+      runtime: lambda.Runtime.NODEJS_20_X,
+      timeout: cdk.Duration.seconds(10),
+      memorySize: 128,
+      bundling: lambdaBundling,
+      environment: {
+        JWT_SECRET_PARAM: props.jwtSecretParameterName,
       },
+      tracing: Tracing.ACTIVE,
     });
 
-    // REST API CloudWatch Log Group
+    jwtAuthorizerFunction.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ["ssm:GetParameter"],
+        resources: [jwtParamArn],
+      })
+    );
+
+    const graphQlApi = new appsync.GraphqlApi(this, "GraphQLApi", {
+      name: "P2PChat-GraphQLApi",
+      definition: appsync.Definition.fromFile(
+        path.join(__dirname, "..", "schema", "schema.graphql")
+      ),
+      authorizationConfig: {
+        defaultAuthorization: {
+          authorizationType: appsync.AuthorizationType.LAMBDA,
+          lambdaAuthorizerConfig: {
+            handler: jwtAuthorizerFunction,
+            resultsCacheTtl: cdk.Duration.minutes(5),
+          },
+        },
+        additionalAuthorizationModes: [
+          {
+            authorizationType: appsync.AuthorizationType.IAM,
+          },
+        ],
+      },
+      xrayEnabled: true,
+    });
+
+    const authHandlerFunction = new nodejs.NodejsFunction(this, "AuthHandlerFunction", {
+      functionName: "P2PChat-AuthHandler",
+      entry: path.join(__dirname, "../..", "src/lambdas/auth-handler/handler.ts"),
+      handler: "handler",
+      runtime: lambda.Runtime.NODEJS_20_X,
+      timeout: cdk.Duration.seconds(15),
+      memorySize: 256,
+      bundling: lambdaBundling,
+      environment: {
+        USERS_TABLE: props.usersTableName,
+        JWT_SECRET_PARAM: props.jwtSecretParameterName,
+      },
+      tracing: Tracing.ACTIVE,
+    });
+
+    authHandlerFunction.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ["ssm:GetParameter"],
+        resources: [jwtParamArn],
+      })
+    );
+    authHandlerFunction.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:Query", "dynamodb:UpdateItem", "dynamodb:Scan"],
+        resources: [usersTableArn, `${usersTableArn}/index/*`],
+      })
+    );
+
+    const p2pUserManagerFunction = new nodejs.NodejsFunction(this, "P2PUserManagerFunction", {
+      functionName: "P2PChat-UserManager",
+      entry: path.join(__dirname, "../..", "src/lambdas/p2p-user-manager/handler.ts"),
+      handler: "handler",
+      runtime: lambda.Runtime.NODEJS_20_X,
+      timeout: cdk.Duration.seconds(30),
+      memorySize: 256,
+      bundling: lambdaBundling,
+      environment: {
+        USERS_TABLE: props.usersTableName,
+        CONVERSATIONS_TABLE: props.conversationsTableName,
+        MESSAGES_TABLE: props.messagesTableName,
+        GRAPHQL_API_ENDPOINT: graphQlApi.graphqlUrl,
+        JWT_SECRET_PARAM: props.jwtSecretParameterName,
+      },
+      tracing: Tracing.ACTIVE,
+    });
+
+    const p2pMessageRouterFunction = new nodejs.NodejsFunction(this, "P2PMessageRouterFunction", {
+      functionName: "P2PChat-MessageRouter",
+      entry: path.join(__dirname, "../..", "src/lambdas/p2p-message-router/handler.ts"),
+      handler: "handler",
+      runtime: lambda.Runtime.NODEJS_20_X,
+      timeout: cdk.Duration.seconds(30),
+      memorySize: 256,
+      bundling: lambdaBundling,
+      environment: {
+        USERS_TABLE: props.usersTableName,
+        CONVERSATIONS_TABLE: props.conversationsTableName,
+        MESSAGES_TABLE: props.messagesTableName,
+        GRAPHQL_API_ENDPOINT: graphQlApi.graphqlUrl,
+        JWT_SECRET_PARAM: props.jwtSecretParameterName,
+      },
+      tracing: Tracing.ACTIVE,
+    });
+
+    const ddbReadTables = [usersTableArn, conversationsTableArn, messagesTableArn];
+    const ddbIndexArns = ddbReadTables.map((t) => `${t}/index/*`);
+
+    p2pUserManagerFunction.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ["dynamodb:GetItem", "dynamodb:Query", "dynamodb:PutItem", "dynamodb:Scan"],
+        resources: [...ddbReadTables, ...ddbIndexArns],
+      })
+    );
+
+    p2pMessageRouterFunction.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:Query"],
+        resources: [
+          conversationsTableArn,
+          `${conversationsTableArn}/index/*`,
+          messagesTableArn,
+          usersTableArn,
+        ],
+      })
+    );
+
+    const appsyncMutationResources = [
+      `${graphQlApi.arn}/types/Mutation/fields/deliverMessage`,
+      `${graphQlApi.arn}/types/Mutation/fields/updateMessageStatus`,
+    ];
+
+    p2pMessageRouterFunction.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ["appsync:GraphQL"],
+        resources: appsyncMutationResources,
+      })
+    );
+
+    graphQlApi.grantMutation(p2pMessageRouterFunction);
+
+    const userManagerDs = graphQlApi.addLambdaDataSource(
+      "P2PUserManagerDataSource",
+      p2pUserManagerFunction
+    );
+    const messageRouterDs = graphQlApi.addLambdaDataSource(
+      "P2PMessageRouterDataSource",
+      p2pMessageRouterFunction
+    );
+
+    const queryFields = ["getMe", "getConversations", "getMessages", "searchUsers"];
+    for (const field of queryFields) {
+      userManagerDs.createResolver(`${field}Resolver`, {
+        typeName: "Query",
+        fieldName: field,
+      });
+    }
+
+    userManagerDs.createResolver("createConversationResolver", {
+      typeName: "Mutation",
+      fieldName: "createConversation",
+    });
+
+    const routerMutations = ["sendMessage", "markAsRead", "updatePresence"];
+    for (const field of routerMutations) {
+      messageRouterDs.createResolver(`${field}Resolver`, {
+        typeName: "Mutation",
+        fieldName: field,
+      });
+    }
+
+    const noneDs = graphQlApi.addNoneDataSource("InternalMutationDataSource");
+
+    noneDs.createResolver("DeliverMessageResolver", {
+      typeName: "Mutation",
+      fieldName: "deliverMessage",
+      requestMappingTemplate: appsync.MappingTemplate.fromString(
+        '{"version": "2018-05-29", "payload": $util.toJson($ctx.args.message)}'
+      ),
+      responseMappingTemplate: appsync.MappingTemplate.fromString(
+        "$util.toJson($ctx.args.message)"
+      ),
+    });
+
+    noneDs.createResolver("UpdateMessageStatusResolver", {
+      typeName: "Mutation",
+      fieldName: "updateMessageStatus",
+      requestMappingTemplate: appsync.MappingTemplate.fromString(
+        `{
+  "version": "2018-05-29",
+  "payload": {
+    "messageId": $util.toJson($ctx.args.messageId),
+    "conversationId": $util.toJson($ctx.args.conversationId),
+    "status": $util.toJson($ctx.args.status),
+    "senderId": "",
+    "senderName": "",
+    "content": "",
+    "type": "text",
+    "timestamp": $util.toJson($util.time.nowISO8601()),
+    "readBy": []
+  }
+}`
+      ),
+      responseMappingTemplate: appsync.MappingTemplate.fromString(
+        `$util.toJson({
+  "messageId": $ctx.args.messageId,
+  "conversationId": $ctx.args.conversationId,
+  "status": $ctx.args.status,
+  "senderId": "",
+  "senderName": "",
+  "content": "",
+  "type": "text",
+  "timestamp": $util.time.nowISO8601(),
+  "readBy": []
+})`
+      ),
+    });
+
     const restApiLogGroup = new logs.LogGroup(this, "RestApiLogGroup", {
-      logGroupName: "InstructorChat-RestApiLogGroup",
+      logGroupName: "P2PChat-RestApiLogGroup",
       retention: logs.RetentionDays.ONE_MONTH,
       removalPolicy: cdk.RemovalPolicy.DESTROY,
     });
 
-    // REST API CORS
     const restApi = new apigateway.RestApi(this, "RestApi", {
-      restApiName: "InstructorChat-RestApi",
+      restApiName: "P2PChat-RestApi",
       defaultCorsPreflightOptions: {
         allowOrigins: apigateway.Cors.ALL_ORIGINS,
         allowMethods: apigateway.Cors.ALL_METHODS,
@@ -76,9 +290,7 @@ export class Api extends cdk.NestedStack {
         allowCredentials: true,
       },
       deployOptions: {
-        accessLogDestination: new apigateway.LogGroupLogDestination(
-          restApiLogGroup
-        ),
+        accessLogDestination: new apigateway.LogGroupLogDestination(restApiLogGroup),
         accessLogFormat: apigateway.AccessLogFormat.jsonWithStandardFields(),
         loggingLevel: apigateway.MethodLoggingLevel.INFO,
         dataTraceEnabled: true,
@@ -86,120 +298,20 @@ export class Api extends cdk.NestedStack {
       },
     });
 
-    // REST API and SQS Integration
-    const sqsIntegration = new apigateway.AwsIntegration({
-      service: "sqs",
-      path: `${this.account}/${messageQueue.queueName}`,
-      integrationHttpMethod: "POST",
-      options: {
-        credentialsRole: new iam.Role(this, "ApiGatewayToSQSRole", {
-          assumedBy: new iam.ServicePrincipal("apigateway.amazonaws.com"),
-          inlinePolicies: {
-            SQSSendMessagePolicy: new iam.PolicyDocument({
-              statements: [
-                new iam.PolicyStatement({
-                  actions: ["sqs:SendMessage"],
-                  resources: [messageQueue.queueArn],
-                }),
-              ],
-            }),
-          },
-        }),
-        requestParameters: {
-          "integration.request.header.Content-Type":
-            "'application/x-www-form-urlencoded'",
-        },
-        requestTemplates: {
-          "application/json":
-            "Action=SendMessage&MessageBody=$input.body&MessageGroupId=$input.json('$.message.messageId').substring(0, 5)",
-        },
-        integrationResponses: [
-          {
-            statusCode: "200",
-            responseParameters: {
-              "method.response.header.Access-Control-Allow-Origin": "'*'",
-            },
-            responseTemplates: {
-              "application/json":
-                '{"status":"accepted","message":"Message queued for processing","messageId":"$input.json(\'$.message.messageId\')","requestId":"$context.requestId"}',
-            },
-          },
-        ],
-      },
+    const authIntegration = new apigateway.LambdaIntegration(authHandlerFunction, {
+      proxy: true,
     });
 
-    const validator = new apigateway.RequestValidator(
-      this,
-      "InstructorChatValidator",
-      {
-        restApi: restApi,
-        validateRequestBody: true,
-        validateRequestParameters: true,
-      }
-    );
+    const authResource = restApi.root.addResource("auth");
+    authResource.addResource("register").addMethod("POST", authIntegration);
+    authResource.addResource("login").addMethod("POST", authIntegration);
 
-    const messageModel = restApi.addModel("MessageModel", {
-      contentType: "application/json",
-      modelName: "MessageModel",
-      schema: {
-        type: apigateway.JsonSchemaType.OBJECT,
-        required: ["message"],
-        properties: {
-          message: {
-            type: apigateway.JsonSchemaType.OBJECT,
-            required: [
-              "messageId",
-              "userId",
-              "userName",
-              "userMessage",
-              "timestamp",
-            ],
-            properties: {
-              messageId: { type: apigateway.JsonSchemaType.STRING },
-              userId: { type: apigateway.JsonSchemaType.STRING },
-              userName: { type: apigateway.JsonSchemaType.STRING },
-              userMessage: { type: apigateway.JsonSchemaType.STRING },
-              timestamp: { type: apigateway.JsonSchemaType.STRING },
-              conversationHistory: {
-                type: apigateway.JsonSchemaType.ARRAY,
-                items: {
-                  type: apigateway.JsonSchemaType.OBJECT,
-                  properties: {
-                    role: { type: apigateway.JsonSchemaType.STRING },
-                    content: { type: apigateway.JsonSchemaType.STRING },
-                  },
-                },
-              },
-            },
-          },
-        },
-      },
-    });
-
-    // REST API Resource and Method
-    const messagesResource = restApi.root.addResource("messages");
-    messagesResource.addMethod("POST", sqsIntegration, {
-      methodResponses: [
-        {
-          statusCode: "200",
-          responseParameters: {
-            "method.response.header.Access-Control-Allow-Origin": true,
-          },
-        },
-      ],
-      requestValidator: validator,
-      requestModels: {
-        "application/json": messageModel,
-      },
-    });
-
-    // REST API WAF WebACL
-    const webAcl = new wafv2.CfnWebACL(this, "InstructorChat-ApiGatewayWAF", {
+    const webAcl = new wafv2.CfnWebACL(this, "P2PChat-ApiGatewayWAF", {
       defaultAction: { allow: {} },
       scope: "REGIONAL",
       visibilityConfig: {
         cloudWatchMetricsEnabled: true,
-        metricName: "InstructorChat-ApiGatewayWAF",
+        metricName: "P2PChat-ApiGatewayWAF",
         sampledRequestsEnabled: true,
       },
       rules: [
@@ -238,236 +350,16 @@ export class Api extends cdk.NestedStack {
       ],
     });
 
-    // Associate WAF WebACL with API Gateway stage
     new wafv2.CfnWebACLAssociation(this, "WebAclAssociation", {
       resourceArn: restApi.deploymentStage.stageArn,
       webAclArn: webAcl.attrArn,
     });
 
-    // AppSync GraphQL API
-    const graphQlApi = new appsync.GraphqlApi(this, "GraphQLApi", {
-      name: "InstructorChat-GraphQLApi",
-      definition: appsync.Definition.fromFile(
-        path.join(__dirname, "..", "schema", "schema.graphql")
-      ),
-      authorizationConfig: {
-        defaultAuthorization: {
-          authorizationType: appsync.AuthorizationType.API_KEY,
-          apiKeyConfig: {
-            expires: cdk.Expiration.after(cdk.Duration.days(365)),
-          },
-        },
-      },
-      xrayEnabled: true,
-    });
-
-    // AppSync GraphQL API Key
-    const appSyncApiKey = graphQlApi.apiKey || "";
-
-    // Lambda Function Role
-    const lambdaRole = new iam.Role(this, "ApiLambdaRole", {
-      roleName: "InstructorChat-Api-LambdaRole",
-      assumedBy: new iam.ServicePrincipal("lambda.amazonaws.com"),
-      inlinePolicies: {
-        ["InstructorChat-Api-DynamoDBReadPolicy"]: new iam.PolicyDocument({
-          statements: [
-            new iam.PolicyStatement({
-              effect: iam.Effect.ALLOW,
-              actions: ["dynamodb:DescribeTable", "dynamodb:GetItem"],
-              resources: [
-                `arn:aws:dynamodb:${this.region}:${this.account}:table/${props.promptStoreTableName}`,
-              ],
-            }),
-          ],
-        }),
-        ["InstructorChat-Api-DynamoDBWritePolicy"]: new iam.PolicyDocument({
-          statements: [
-            new iam.PolicyStatement({
-              effect: iam.Effect.ALLOW,
-              actions: ["dynamodb:DescribeTable", "dynamodb:PutItem"],
-              resources: [
-                `arn:aws:dynamodb:${this.region}:${this.account}:table/${props.messagesTableName}`,
-              ],
-            }),
-          ],
-        }),
-        ["InstructorChat-Api-BedrockModelPolicy"]: new iam.PolicyDocument({
-          statements: [
-            new iam.PolicyStatement({
-              effect: iam.Effect.ALLOW,
-              actions: [
-                "bedrock:ListFoundationModels",
-                "bedrock:InvokeModel",
-                "bedrock:GetInferenceProfile",
-                "bedrock:ListInferenceProfiles"
-              ],
-              resources: [
-                `arn:aws:bedrock:${this.region}:*:foundation-model/amazon.titan-text-premier-v1:0`,
-                `arn:aws:bedrock:${this.region}:*:foundation-model/anthropic.claude-3-haiku-20240307-v1:0`,
-                `arn:aws:bedrock:${this.region}:*:foundation-model/meta.llama3-8b-instruct-v1:0`,
-                `arn:aws:bedrock:${this.region}:*:foundation-model/amazon.nova-micro-v1:0`,
-                // first '*' used instead of ${this.region} to allow internal cross-region inference
-                // second '*' used before [model-id] to include both [model-id] and [region].[model-id]
-                `arn:aws:bedrock:*:*:foundation-model/*anthropic.claude-3-5-haiku-20241022-v1:0`,
-                `arn:aws:bedrock:*:*:inference-profile/*anthropic.claude-3-5-haiku-20241022-v1:0`,
-              ],
-            }),
-          ],
-        }),
-        ["InstructorChat-Api-SSMPolicy"]: new iam.PolicyDocument({
-          statements: [
-            new iam.PolicyStatement({
-              effect: iam.Effect.ALLOW,
-              actions: ["ssm:GetParameter"],
-              resources: [
-                `arn:aws:ssm:${this.region}:${this.account}:parameter${props.promptSwitchParameterName}`,
-              ],
-            }),
-          ],
-        }),
-        ["InstructorChat-Api-SQSPolicy"]: new iam.PolicyDocument({
-          statements: [
-            new iam.PolicyStatement({
-              effect: iam.Effect.ALLOW,
-              actions: [
-                "sqs:SendMessage",
-                "sqs:ReceiveMessage",
-                "sqs:DeleteMessage",
-                "sqs:GetQueueAttributes",
-              ],
-              resources: [messageQueue.queueArn, deadLetterQueue.queueArn],
-            }),
-          ],
-        }),
-        ["InstructorChat-Api-AppSyncPolicy"]: new iam.PolicyDocument({
-          statements: [
-            new iam.PolicyStatement({
-              effect: iam.Effect.ALLOW,
-              actions: ["appsync:GraphQL"],
-              resources: [
-                `${graphQlApi.arn}/types/Mutation/fields/instructorReply`,
-              ],
-            }),
-          ],
-        }),
-        ["InstructorChat-Api-CloudWatch"]: new iam.PolicyDocument({
-          statements: [
-            new iam.PolicyStatement({
-              effect: iam.Effect.ALLOW,
-              actions: [
-                "cloudwatch:PutMetricData",
-                "logs:CreateLogGroup",
-                "logs:CreateLogStream",
-                "logs:PutLogEvents",
-              ],
-              resources: ["*"],
-            }),
-          ],
-        }),
-        ["InstructorChat-Api-Xray"]: new iam.PolicyDocument({
-          statements: [
-            new iam.PolicyStatement({
-              effect: iam.Effect.ALLOW,
-              actions: [
-                "xray:PutTraceSegments",
-                "xray:PutTelemetryRecords",
-                "xray:GetSamplingRules",
-                "xray:GetSamplingTargets",
-              ],
-              resources: ["*"],
-            }),
-          ],
-        }),
-      },
-    });
-
-    // Lambda Function
-    const messageProcessorFunction = new nodejs.NodejsFunction(
-      this,
-      "MessageProcessorFunction",
-      {
-        functionName: "InstructorChat-MessageProcessor",
-        entry: path.join(
-          __dirname,
-          "../..",
-          "src",
-          "lambdas",
-          "message-processor",
-          "handler.ts"
-        ),
-        handler: "handler",
-        runtime: lambda.Runtime.NODEJS_20_X,
-        timeout: cdk.Duration.seconds(30),
-        memorySize: 256,
-        role: lambdaRole,
-        bundling: {
-          minify: true,
-          sourceMap: true,
-          target: "es2020",
-          format: nodejs.OutputFormat.ESM,
-          mainFields: ["module", "main"],
-          esbuildArgs: {
-            "--tree-shaking": "true",
-            "--platform": "node",
-          },
-        },
-        environment: {
-          MESSAGES_TABLE: props.messagesTableName,
-          PROMPT_TABLE: props.promptStoreTableName,
-          SSM_PARAMETER_NAME: props.promptSwitchParameterName,
-          DLQ_QUEUE_URL: deadLetterQueue.queueUrl,
-          GRAPHQL_API_ENDPOINT: graphQlApi.graphqlUrl,
-          APPSYNC_API_KEY: graphQlApi.apiKey || "",
-        },
-        tracing: Tracing.ACTIVE,
-      }
-    );
-
-    // Lambda and SQS Event Source Mapping
-    new lambda.EventSourceMapping(this, "SQSEventSourceMapping", {
-      target: messageProcessorFunction,
-      batchSize: 10,
-      eventSourceArn: messageQueue.queueArn,
-    });
-
-    // AppSync Lambda Data Source
-    const lambdaDataSource = graphQlApi.addLambdaDataSource(
-      "InstructorChatLambdaDataSource",
-      messageProcessorFunction
-    );
-
-    // AppSync Resolvers
-    lambdaDataSource.createResolver("InstructorReplyResolver", {
-      typeName: "Mutation",
-      fieldName: "instructorReply",
-      requestMappingTemplate: appsync.MappingTemplate.lambdaRequest(),
-      responseMappingTemplate: appsync.MappingTemplate.lambdaResult(),
-    });
-
-    // Outputs
-    this.restApiEndpoint = `${restApi.url}messages`;
-    new cdk.CfnOutput(this, "RestApiEndpoint", {
-      value: this.restApiEndpoint,
-      description: "REST API Endpoint",
-      exportName: `${cdk.Stack.of(this).stackName}-RestApiEndpoint`,
-    });
+    this.authApiEndpoint = `${restApi.url}auth`;
     this.graphQlApiEndpoint = graphQlApi.graphqlUrl;
-    new cdk.CfnOutput(this, "GraphQlApiEndpoint", {
-      value: this.graphQlApiEndpoint,
-      description: "GraphQL Api Endpoint",
-      exportName: `${cdk.Stack.of(this).stackName}-GraphQlApiEndpoint`,
-    });
-    this.appSyncApiKey = graphQlApi.apiKey || "";
-    new cdk.CfnOutput(this, "AppSyncApiKey", {
-      value: this.appSyncApiKey,
-      description: "AppSync API Key",
-      exportName: `${cdk.Stack.of(this).stackName}-AppSyncApiKey`,
-    });
-    this.deadLetterQueueName = deadLetterQueue.queueName;
-    new cdk.CfnOutput(this, "DeadLetterQueueName", {
-      value: this.deadLetterQueueName,
-      description: "Dead Letter Queue Name",
-      exportName: `${cdk.Stack.of(this).stackName}-DeadLetterQueueName`,
-    });
+    this.graphQlRealtimeEndpoint = graphQlApi.graphqlUrl.replace(
+      "appsync-api",
+      "appsync-realtime-api"
+    );
   }
 }

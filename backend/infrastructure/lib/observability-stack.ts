@@ -1,163 +1,66 @@
-import * as cdk from "aws-cdk-lib";
 import * as cloudwatch from "aws-cdk-lib/aws-cloudwatch";
 import { Duration } from "aws-cdk-lib/core";
 import { Construct } from "constructs";
 
-interface ObservabilityProps extends cdk.NestedStackProps {
-  bedrockModels: string[];
-  stackName: string;
-  deadLetterQueueName: string;
+export interface LambdaMonitorTarget {
+  /** Stable construct id suffix (must not contain tokens) */
+  id: string;
+  /** Physical Lambda function name for CloudWatch dimensions */
+  functionName: string;
 }
 
-export class Observability extends cdk.NestedStack {
+interface ObservabilityProps {
+  lambdaFunctions: LambdaMonitorTarget[];
+}
+
+export class Observability extends Construct {
   constructor(scope: Construct, id: string, props: ObservabilityProps) {
-    super(scope, id, props);
+    super(scope, id);
 
     const dashboard = new cloudwatch.Dashboard(this, "Monitoring", {
-      dashboardName: "InstructorChat-Monitoring",
+      dashboardName: "P2PChat-Monitoring",
     });
 
-    const METRIC_PERIOD = Duration.minutes(1);
+    const METRIC_PERIOD = Duration.minutes(5);
 
-    for (const model of props.bedrockModels) {
-      const modelDimension = { ModelId: model };
+    const errorMetrics = props.lambdaFunctions.map(
+      (fn) =>
+        new cloudwatch.Metric({
+          namespace: "AWS/Lambda",
+          metricName: "Errors",
+          dimensionsMap: { FunctionName: fn.functionName },
+          statistic: "Sum",
+          period: METRIC_PERIOD,
+        })
+    );
 
-      // Add widgets for each metric
+    if (errorMetrics.length > 0) {
       dashboard.addWidgets(
         new cloudwatch.GraphWidget({
-          title: `Metrics for ${model}`,
-          left: [
-            new cloudwatch.Metric({
-              metricName: "Invocations",
-              namespace: "AWS/Bedrock",
-              dimensionsMap: modelDimension,
-              statistic: "Sum",
-              period: METRIC_PERIOD,
-            }),
-            new cloudwatch.Metric({
-              metricName: "InvocationLatency",
-              namespace: "AWS/Bedrock",
-              dimensionsMap: modelDimension,
-              statistic: "Average",
-              period: METRIC_PERIOD,
-            }),
-            new cloudwatch.Metric({
-              metricName: "InvocationClientErrors",
-              namespace: "AWS/Bedrock",
-              dimensionsMap: modelDimension,
-              statistic: "Sum",
-              period: METRIC_PERIOD,
-            }),
-            new cloudwatch.Metric({
-              metricName: "InvocationServerErrors",
-              namespace: "AWS/Bedrock",
-              dimensionsMap: modelDimension,
-              statistic: "Sum",
-              period: METRIC_PERIOD,
-            }),
-            new cloudwatch.Metric({
-              metricName: "InvocationThrottles",
-              namespace: "AWS/Bedrock",
-              dimensionsMap: modelDimension,
-              statistic: "Sum",
-              period: METRIC_PERIOD,
-            }),
-            new cloudwatch.Metric({
-              metricName: "InputTokenCount",
-              namespace: "AWS/Bedrock",
-              dimensionsMap: modelDimension,
-              statistic: "Sum",
-              period: METRIC_PERIOD,
-            }),
-            new cloudwatch.Metric({
-              metricName: "LegacyModelInvocations",
-              namespace: "AWS/Bedrock",
-              dimensionsMap: modelDimension,
-              statistic: "Sum",
-              period: METRIC_PERIOD,
-            }),
-            new cloudwatch.Metric({
-              metricName: "OutputTokenCount",
-              namespace: "AWS/Bedrock",
-              dimensionsMap: modelDimension,
-              statistic: "Sum",
-              period: METRIC_PERIOD,
-            }),
-          ],
-        }),
-        new cloudwatch.SingleValueWidget({
-          title: `Input Token Count for ${model}`,
-          metrics: [
-            new cloudwatch.Metric({
-              metricName: "InputTokenCount",
-              namespace: "AWS/Bedrock",
-              dimensionsMap: modelDimension,
-              statistic: "Sum",
-              period: METRIC_PERIOD,
-            }),
-          ],
-        }),
-        new cloudwatch.SingleValueWidget({
-          title: `Output Token Count for ${model}`,
-          metrics: [
-            new cloudwatch.Metric({
-              metricName: "OutputTokenCount",
-              namespace: "AWS/Bedrock",
-              dimensionsMap: modelDimension,
-              statistic: "Sum",
-              period: METRIC_PERIOD,
-            }),
-          ],
+          title: "Lambda Errors",
+          left: errorMetrics,
+          width: 12,
         })
       );
     }
 
-    // Add widgets for SQS Queue
-    dashboard.addWidgets(
-      new cloudwatch.SingleValueWidget({
-        title: `Number Of Messages Received on SQS Queue: ${props.deadLetterQueueName}`,
-        metrics: [
-          new cloudwatch.Metric({
-            metricName: "NumberOfMessagesReceived",
-            namespace: "AWS/SQS",
-            dimensionsMap: { QueueName: props.deadLetterQueueName },
-            statistic: "Sum",
-            period: METRIC_PERIOD,
-          }),
-        ],
-      })
-    );
+    for (const fn of props.lambdaFunctions) {
+      const errors = new cloudwatch.Metric({
+        namespace: "AWS/Lambda",
+        metricName: "Errors",
+        dimensionsMap: { FunctionName: fn.functionName },
+        statistic: "Sum",
+        period: METRIC_PERIOD,
+      });
 
-    dashboard.addWidgets(
-      new cloudwatch.SingleValueWidget({
-        title: `Number Of Messages Sent to SQS Queue: ${props.deadLetterQueueName}`,
-        metrics: [
-          new cloudwatch.Metric({
-            metricName: "NumberOfMessagesSent",
-            namespace: "AWS/SQS",
-            dimensionsMap: { QueueName: props.deadLetterQueueName },
-            statistic: "Sum",
-            period: METRIC_PERIOD,
-          }),
-        ],
-      })
-    );
-
-    dashboard.addWidgets(
-      new cloudwatch.SingleValueWidget({
-        title: `Approx Number of Messages Visible in SQS Queue: ${props.deadLetterQueueName}`,
-        metrics: [
-          new cloudwatch.Metric({
-            metricName: "ApproximateNumberOfMessagesVisible",
-            namespace: "AWS/SQS",
-            dimensionsMap: { QueueName: props.deadLetterQueueName },
-            statistic: "Sum",
-            period: METRIC_PERIOD,
-          }),
-        ],
-      })
-    );
-
-    // Removed moderation-specific "unapproved messages" widget.
+      new cloudwatch.Alarm(this, `${fn.id}ErrorAlarm`, {
+        alarmName: `P2PChat-${fn.functionName}-Errors`,
+        metric: errors,
+        threshold: 5,
+        evaluationPeriods: 2,
+        comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_THRESHOLD,
+        treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+      });
+    }
   }
 }

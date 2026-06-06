@@ -1,83 +1,109 @@
 import React, { useEffect, useRef } from "react";
 import moment from "moment";
-import { useTranslation } from "react-i18next";
+import {
+  FaCheck,
+  FaCheckDouble,
+  FaRegClock,
+  FaExclamationCircle,
+} from "react-icons/fa";
 import styles from "./MessageDisplay.module.css";
 
-function MessageDisplay({ messages, isConnected, isAwaitingReply }) {
+function StatusIcon({ status }) {
+  if (status === "failed") {
+    return (
+      <FaExclamationCircle
+        className={`${styles.statusIcon} ${styles.failed}`}
+        title="Failed to send"
+        aria-label="Failed to send"
+      />
+    );
+  }
+  if (status === "read") {
+    return (
+      <FaCheckDouble
+        className={`${styles.statusIcon} ${styles.read}`}
+        title="Read"
+        aria-label="Read"
+      />
+    );
+  }
+  if (status === "delivered") {
+    return (
+      <FaCheckDouble
+        className={`${styles.statusIcon} ${styles.delivered}`}
+        title="Delivered"
+        aria-label="Delivered"
+      />
+    );
+  }
+  if (status === "sending") {
+    return (
+      <FaRegClock
+        className={`${styles.statusIcon} ${styles.sending}`}
+        title="Sending"
+        aria-label="Sending"
+      />
+    );
+  }
+  return (
+    <FaCheck
+      className={`${styles.statusIcon} ${styles.sent}`}
+      title="Sent"
+      aria-label="Sent"
+    />
+  );
+}
+
+function MessageDisplay({ messages, currentUserId, isLoading }) {
   const messageListRef = useRef(null);
-  const { t } = useTranslation();
 
   useEffect(() => {
     if (messageListRef.current) {
       messageListRef.current.scrollTop = messageListRef.current.scrollHeight;
     }
-  }, [messages, isAwaitingReply]);
+  }, [messages]);
 
   return (
     <div className={styles.messageList} ref={messageListRef}>
-      {messages.length === 0 ? (
+      {isLoading && messages.length === 0 ? (
         <div className={styles.emptyState}>
-          <p className={styles.emptyTitle}>{t("CHAT.EMPTY.TITLE")}</p>
-          <p className={styles.emptyHint}>
-            {isConnected ? t("CHAT.EMPTY.HINT_READY") : t("CHAT.EMPTY.HINT_WAIT")}
-          </p>
+          <p>Loading messages…</p>
+        </div>
+      ) : messages.length === 0 ? (
+        <div className={styles.emptyState}>
+          <p className={styles.emptyTitle}>No messages yet</p>
+          <p className={styles.emptyHint}>Say hello to start the conversation</p>
         </div>
       ) : (
-        <>
-          {messages.map((item) => (
-            <MessageItem key={item.messageId} message={item} />
-          ))}
-          {isAwaitingReply && (
-            <div className={`${styles.messageItem} ${styles.assistantMessage}`}>
-              <div className={styles.messageMeta}>
-                <span className={styles.userName}>{t("CHAT.INSTRUCTOR_NAME")}</span>
-              </div>
-              <div className={styles.typingIndicator}>{t("CHAT.TYPING")}</div>
-            </div>
-          )}
-        </>
+        messages.map((item) => (
+          <MessageItem key={item.messageId} message={item} currentUserId={currentUserId} />
+        ))
       )}
     </div>
   );
 }
 
-function MessageItem({ message }) {
-  const { t } = useTranslation();
-  const isUser = message.role === "user";
-  const displayName = isUser
-    ? message.userName || "You"
-    : t("CHAT.INSTRUCTOR_NAME");
+function MessageItem({ message, currentUserId }) {
+  const isOwn = message.senderId === currentUserId;
 
   return (
     <div
       className={`${styles.messageItem} ${
-        isUser ? styles.userMessage : styles.assistantMessage
+        isOwn ? styles.sentMessage : styles.receivedMessage
       }`}
     >
-      <div className={styles.messageMeta}>
-        <span className={styles.userName}>{displayName}</span>
-        <span className={styles.messageTimestamp}>
+      {!isOwn && (
+        <span className={styles.senderName}>{message.senderName}</span>
+      )}
+      <div className={styles.bubbleRow}>
+        <div className={styles.messageContent}>{message.content}</div>
+        <span className={styles.meta}>
           {moment(message.timestamp).format("h:mm A")}
+          {isOwn && <StatusIcon status={message.status} />}
         </span>
       </div>
-      <div className={styles.messageContent}>{message.content}</div>
-      {!isUser && message.modelId && (
-        <span className={styles.modelTag} title={message.modelId}>
-          {formatModelLabel(message.modelId)}
-        </span>
-      )}
     </div>
   );
-}
-
-function formatModelLabel(modelId) {
-  if (!modelId) return "";
-  if (modelId.includes("haiku")) return "Claude Haiku";
-  if (modelId.includes("nova")) return "Amazon Nova";
-  if (modelId.includes("titan")) return "Amazon Titan";
-  if (modelId.includes("llama")) return "Llama";
-  const part = modelId.split("/").pop() || modelId;
-  return part.length > 24 ? `${part.slice(0, 22)}…` : part;
 }
 
 export default MessageDisplay;

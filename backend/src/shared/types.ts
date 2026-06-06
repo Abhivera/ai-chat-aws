@@ -1,70 +1,64 @@
 export type LogLevel = "info" | "warn" | "error";
 export type Dict = Record<string, unknown>;
 
-export interface ConversationTurn {
-  role: "user" | "assistant";
+export interface P2PUser {
+  userId: string;
+  username: string;
+  displayName: string;
+  avatarColor?: string;
+  isOnline: boolean;
+  lastSeen?: string;
+}
+
+export interface P2PMessage {
+  messageId: string;
+  conversationId: string;
+  senderId: string;
+  senderName: string;
+  content: string;
+  type: "text";
+  timestamp: string;
+  status: "sent" | "delivered" | "read";
+  readBy?: string[];
+}
+
+export interface P2PConversation {
+  conversationId: string;
+  participants: P2PUser[];
+  lastMessageContent?: string;
+  lastMessageAt?: string;
+  unreadCount: number;
+  updatedAt: string;
+}
+
+export interface SendMessageInput {
+  conversationId: string;
   content: string;
 }
 
-export interface ChatRequestPayload {
-  userName?: string;
-  userMessage: string;
-  conversationHistory?: ConversationTurn[];
+export interface CreateConversationInput {
+  participantUserIds: string[];
 }
 
-export interface ChatResponsePayload {
-  assistantMessage: string;
-  generatedAt: string;
-  status: "success" | "fallback";
-}
-
-export interface MessagePayload {
-  messageId: string;
+export interface LambdaResolverContext {
   userId: string;
-  userName: string;
-  userMessage: string;
-  timestamp: string;
-  bedrockResponse?: string;
-  modelId?: string;
-  conversationHistory?: ConversationTurn[];
+  username: string;
+  displayName: string;
 }
 
-export interface QueueEnvelope {
-  message: MessagePayload;
+export interface AppSyncEvent {
+  info: { fieldName: string };
+  arguments: Record<string, unknown>;
+  identity: LambdaResolverContext;
 }
 
-export interface InstructorReplyPayload {
-  userId: string;
-  messageId: string;
-  userMessage: string;
-  assistantMessage: string;
-  timestamp: string;
-  modelId?: string;
-  request?: ChatRequestPayload;
-  response?: ChatResponsePayload;
+export interface AuthRegisterBody {
+  username: string;
+  displayName: string;
+  password: string;
 }
 
-export interface PromptConfig {
-  systemPrompt: string;
-  parameters: {
-    maxTokens: number;
-    temperature: number;
-    topP: number;
-  };
-}
-
-export interface PromptItem {
-  modelId: string;
-  config: PromptConfig;
-}
-
-export interface SqsRecord {
-  body: string;
-}
-
-export interface LambdaEvent {
-  Records?: SqsRecord[];
-  info?: { fieldName?: string };
-  arguments?: { message?: InstructorReplyPayload | MessagePayload };
-  message?: MessagePayload;
+export interface AuthLoginBody {
+  username: string;
+  password: string;
 }

@@ -1,9 +1,8 @@
 import * as cdk from "aws-cdk-lib";
 import { Construct } from "constructs";
 import { Database } from "./database-stack";
-import { PromptSwitch } from "./prompt-switch-stack";
+import { Secrets } from "./secrets-stack";
 import { Api } from "./api-stack";
-import { Waf } from './waf-stack';
 import { FrontEnd } from "./front-end-stack";
 import { Observability } from "./observability-stack";
 
@@ -15,123 +14,73 @@ export interface MainStackProps extends cdk.StackProps {
 }
 
 export class MainStack extends cdk.Stack {
-  public readonly messagesTableName: string;
-  public readonly promptStoreTableName: string;
-  public readonly promptSwitchParameterName: string;
-  public readonly restApiEndpoint: string;
-  public readonly graphQlApiEndpoint: string;
-  public readonly appSyncApiId: string;
-  public readonly appSyncApiKey: string;
-  public readonly s3BucketStaticAssetsName: string;
-  public readonly s3BucketStaticAssetsDomainName: string;
-  public readonly cloudFrontDistributionId: string;
-  public readonly cloudFrontDistributionDomain: string;
-
   constructor(scope: Construct, id: string, props?: MainStackProps) {
-    super(scope, id, {
-      ...props,
-      crossRegionReferences: true,
-    });
+    super(scope, id, props);
 
-    // Database Nested Stack
-    const database = new Database(this, "Database", {
-      stackName: "Database",
-    });
+    const database = new Database(this, "Database");
 
-    // PromptSwitch Nested Stack (replacing FeatureToggle)
-    const promptSwitch = new PromptSwitch(this, "PromptSwitch", {
-      stackName: "PromptSwitch",
-    });
+    const secrets = new Secrets(this, "Secrets");
 
-    // API Nested Stack
     const api = new Api(this, "Api", {
-      stackName: "Api",
+      usersTableName: database.usersTableName,
+      conversationsTableName: database.conversationsTableName,
       messagesTableName: database.messagesTableName,
-      promptStoreTableName: database.promptStoreTableName,
-      promptSwitchParameterName: promptSwitch.promptSwitchParameterName,
+      jwtSecretParameterName: secrets.jwtSecretParameterName,
     });
 
-    // WAF Stack in us-east-1
-    const wafStack = new Waf(this, 'Waf', {
-      stackName: "Waf",
-      crossRegionReferences: true,
-      env: {
-        account: this.account,
-      },
+    const frontEnd = new FrontEnd(this, "FrontEnd");
+
+    new Observability(this, "Observability", {
+      lambdaFunctions: [
+        { id: "MessageRouter", functionName: "P2PChat-MessageRouter" },
+        { id: "UserManager", functionName: "P2PChat-UserManager" },
+        { id: "AuthHandler", functionName: "P2PChat-AuthHandler" },
+        { id: "JwtAuthorizer", functionName: "P2PChat-JwtAuthorizer" },
+      ],
     });
 
-    // Front-End Nested Stack
-    const frontEnd = new FrontEnd(this, "FrontEnd", {
-      stackName: "FrontEnd",
-      webAclArn: wafStack.webAclArn,
-      crossRegionReferences: true,
+    new cdk.CfnOutput(this, "UsersTableName", {
+      value: database.usersTableName,
+      description: "DynamoDB Users Table Name",
     });
-
-    // Observability Stack
-    const bedrockModels = [
-      "amazon.titan-text-premier-v1:0",
-      "anthropic.claude-3-haiku-20240307-v1:0",
-      "anthropic.claude-3-5-haiku-20241022-v1:0",
-      "meta.llama3-8b-instruct-v1:0",
-      "amazon.nova-micro-v1:0"
-    ];
-
-    const observability = new Observability(this, "Observability", {
-      bedrockModels,
-      stackName: "Observability",
-      deadLetterQueueName: api.deadLetterQueueName,
+    new cdk.CfnOutput(this, "ConversationsTableName", {
+      value: database.conversationsTableName,
+      description: "DynamoDB Conversations Table Name",
     });
-
-    // Outputs
-    this.messagesTableName = database.messagesTableName;
     new cdk.CfnOutput(this, "MessagesTableName", {
-      value: this.messagesTableName,
+      value: database.messagesTableName,
       description: "DynamoDB Messages Table Name",
     });
-    this.promptStoreTableName = database.promptStoreTableName;
-    new cdk.CfnOutput(this, "PromptStoreTableName", {
-      value: this.promptStoreTableName,
-      description: "DynamoDB Prompt Store Table Name",
+    new cdk.CfnOutput(this, "JwtSecretParameterName", {
+      value: secrets.jwtSecretParameterName,
+      description: "SSM Parameter Name for JWT signing secret",
     });
-    this.promptSwitchParameterName = promptSwitch.promptSwitchParameterName;
-    new cdk.CfnOutput(this, "PromptSwitchParameterName", {
-      value: this.promptSwitchParameterName,
-      description: "SSM Parameter Name for Active Model UUID",
+    new cdk.CfnOutput(this, "AuthApiEndpoint", {
+      value: api.authApiEndpoint,
+      description: "Auth REST API base path",
     });
-    this.restApiEndpoint = api.restApiEndpoint;
-    new cdk.CfnOutput(this, "RestApiEndpoint", {
-      value: this.restApiEndpoint,
-      description: "REST API Endpoint",
-    });
-    this.graphQlApiEndpoint = api.graphQlApiEndpoint;
     new cdk.CfnOutput(this, "GraphQlApiEndpoint", {
-      value: this.graphQlApiEndpoint,
+      value: api.graphQlApiEndpoint,
       description: "GraphQL API Endpoint",
     });
-    this.appSyncApiKey = api.appSyncApiKey;
-    new cdk.CfnOutput(this, "AppSyncApiKey", {
-      value: this.appSyncApiKey,
-      description: "AppSync API Key",
+    new cdk.CfnOutput(this, "GraphQlRealtimeEndpoint", {
+      value: api.graphQlRealtimeEndpoint,
+      description: "GraphQL Realtime Endpoint",
     });
-    this.s3BucketStaticAssetsName = frontEnd.s3BucketStaticAssetsName;
     new cdk.CfnOutput(this, "S3BucketStaticAssetsName", {
-      value: this.s3BucketStaticAssetsName,
+      value: frontEnd.s3BucketStaticAssetsName,
       description: "S3 Bucket Static Assets Name",
     });
-    this.s3BucketStaticAssetsDomainName =
-      frontEnd.s3BucketStaticAssetsDomainName;
     new cdk.CfnOutput(this, "S3BucketStaticAssetsDomainName", {
-      value: this.s3BucketStaticAssetsDomainName,
+      value: frontEnd.s3BucketStaticAssetsDomainName,
       description: "S3 Bucket Static Assets Domain Name",
     });
-    this.cloudFrontDistributionId = frontEnd.cloudFrontDistributionId;
     new cdk.CfnOutput(this, "CloudFrontDistributionId", {
-      value: this.cloudFrontDistributionId,
+      value: frontEnd.cloudFrontDistributionId,
       description: "CloudFront Distribution ID",
     });
-    this.cloudFrontDistributionDomain = frontEnd.cloudFrontDistributionDomain;
     new cdk.CfnOutput(this, "CloudFrontDistributionDomain", {
-      value: this.cloudFrontDistributionDomain,
+      value: frontEnd.cloudFrontDistributionDomain,
       description: "CloudFront Distribution Domain",
     });
   }

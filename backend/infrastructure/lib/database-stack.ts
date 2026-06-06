@@ -2,56 +2,18 @@ import * as cdk from "aws-cdk-lib";
 import * as dynamodb from "aws-cdk-lib/aws-dynamodb";
 import { Construct } from "constructs";
 
-interface DatabaseProps extends cdk.NestedStackProps {
-  stackName: string;
-}
-
-export class Database extends cdk.NestedStack {
+export class Database extends Construct {
+  public readonly usersTableName: string;
+  public readonly conversationsTableName: string;
   public readonly messagesTableName: string;
-  public readonly promptStoreTableName: string;
 
-  constructor(scope: Construct, id: string, props: DatabaseProps) {
-    super(scope, id, props);
+  constructor(scope: Construct, id: string) {
+    super(scope, id);
 
-    // DynamoDB Messages Table
-    // Access pattern:
-    // - list conversation turns for a user ordered by timestamp
-    // - lookup a specific turn by messageId
-    const messagesTable = new dynamodb.Table(
-      this,
-      "MessagesTable",
-      {
-        tableName: "InstructorChat-MessagesTable",
-        partitionKey: {
-          name: "userId",
-          type: dynamodb.AttributeType.STRING,
-        },
-        sortKey: {
-          name: "timestamp",
-          type: dynamodb.AttributeType.STRING,
-        },
-        billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
-        removalPolicy: cdk.RemovalPolicy.DESTROY,
-        pointInTimeRecoverySpecification: {
-          pointInTimeRecoveryEnabled: true,
-        },
-      }
-    );
-
-    messagesTable.addGlobalSecondaryIndex({
-      indexName: "ByMessageId",
+    const usersTable = new dynamodb.Table(this, "UsersTable", {
+      tableName: "P2PChat-UsersTable",
       partitionKey: {
-        name: "messageId",
-        type: dynamodb.AttributeType.STRING,
-      },
-      projectionType: dynamodb.ProjectionType.ALL,
-    });
-
-    // DynamoDB Prompt Store Table
-    const promptStoreTable = new dynamodb.Table(this, "PromptStoreTable", {
-      tableName: "InstructorChat-PromptStoreTable",
-      partitionKey: {
-        name: "promptId",
+        name: "userId",
         type: dynamodb.AttributeType.STRING,
       },
       billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
@@ -61,16 +23,64 @@ export class Database extends cdk.NestedStack {
       },
     });
 
-    // Outputs
+    usersTable.addGlobalSecondaryIndex({
+      indexName: "ByUsername",
+      partitionKey: {
+        name: "username",
+        type: dynamodb.AttributeType.STRING,
+      },
+      projectionType: dynamodb.ProjectionType.ALL,
+    });
+
+    const conversationsTable = new dynamodb.Table(this, "ConversationsTable", {
+      tableName: "P2PChat-ConversationsTable",
+      partitionKey: {
+        name: "conversationId",
+        type: dynamodb.AttributeType.STRING,
+      },
+      sortKey: {
+        name: "participantUserId",
+        type: dynamodb.AttributeType.STRING,
+      },
+      billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
+      removalPolicy: cdk.RemovalPolicy.DESTROY,
+      pointInTimeRecoverySpecification: {
+        pointInTimeRecoveryEnabled: true,
+      },
+    });
+
+    conversationsTable.addGlobalSecondaryIndex({
+      indexName: "ByParticipant",
+      partitionKey: {
+        name: "participantUserId",
+        type: dynamodb.AttributeType.STRING,
+      },
+      sortKey: {
+        name: "updatedAt",
+        type: dynamodb.AttributeType.STRING,
+      },
+      projectionType: dynamodb.ProjectionType.ALL,
+    });
+
+    const messagesTable = new dynamodb.Table(this, "MessagesTable", {
+      tableName: "P2PChat-MessagesTable",
+      partitionKey: {
+        name: "conversationId",
+        type: dynamodb.AttributeType.STRING,
+      },
+      sortKey: {
+        name: "sortKey",
+        type: dynamodb.AttributeType.STRING,
+      },
+      billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
+      removalPolicy: cdk.RemovalPolicy.DESTROY,
+      pointInTimeRecoverySpecification: {
+        pointInTimeRecoveryEnabled: true,
+      },
+    });
+
+    this.usersTableName = usersTable.tableName;
+    this.conversationsTableName = conversationsTable.tableName;
     this.messagesTableName = messagesTable.tableName;
-    new cdk.CfnOutput(this, "MessagesTableName", {
-      value: this.messagesTableName,
-      description: "DynamoDB Messages Table Name",
-    });
-    this.promptStoreTableName = promptStoreTable.tableName;
-    new cdk.CfnOutput(this, "PromptStoreTableName", {
-      value: this.promptStoreTableName,
-      description: "DynamoDB Prompt Store Table Name",
-    });
   }
 }
